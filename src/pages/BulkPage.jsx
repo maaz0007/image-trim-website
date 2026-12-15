@@ -1,50 +1,94 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
+import SEO from '../components/SEO';
+import { PAGE_SEO } from '../seo/seoConfig';
+import { TOOL_CONTENT } from '../seo/toolContent';
 import UploadZone from '../components/UploadZone';
-import FaqSection from '../components/FaqSection';
-import { 
-  readFile, loadImage, fmtBytes, getExt, mimeLabel, downloadBlob 
+import StudioWorkspace from '../components/StudioWorkspace';
+import ToolContentSection from '../components/ToolContentSection';
+import useClipboardPaste from '../hooks/useClipboardPaste';
+import {
+  prepareImageFile,
+  deduplicateBatchNames,
+  fmtBytes,
+  getExt,
+  mimeLabel,
+  downloadBlob,
+  celebrateOncePerSession,
 } from '../utils/imageUtils';
 import { useToast } from '../context/ToastContext';
 import JSZip from 'jszip';
-import { Layers, Download, X, Sparkles, CheckCircle2 } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import { Layers, Download } from 'lucide-react';
 
-export default function BulkPage() {
+export default function BulkPage({ seoKey = 'bulk' }) {
   const { showToast } = useToast();
-  const [files, setFiles] = useState([]);
-  const [thumbnails, setThumbnails] = useState([]);
+  const seo = PAGE_SEO[seoKey] || PAGE_SEO.bulk;
+  const content = TOOL_CONTENT[seoKey] || TOOL_CONTENT.bulk;
+  const [items, setItems] = useState([]);
   const [format, setFormat] = useState('image/jpeg');
   const [quality, setQuality] = useState(90);
   const [progress, setProgress] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [noticeMsg, setNoticeMsg] = useState('');
 
-  const handleFilesSelected = async (newFiles) => {
-    if (!newFiles.length) return;
-    const limitedFiles = newFiles.slice(0, 50);
-    setFiles(limitedFiles);
+  const handleFilesSelected = useCallback(async (newFiles) => {
+    if (!newFiles || !newFiles.length) return;
+    setErrorMsg('');
+    setNoticeMsg('');
 
-    // Generate thumbnails
-    const thumbs = await Promise.all(
-      limitedFiles.map(async (file) => {
-        const src = await readFile(file);
-        return { name: file.name, size: file.size, src };
-      })
-    );
-    setThumbnails(thumbs);
-    showToast(`${limitedFiles.length} images loaded for bulk processing!`, 'success');
-  };
+    const limitedFiles = Array.from(newFiles).slice(0, 50);
+    const prepared = [];
+    const failed = [];
 
-  const removeFile = (index) => {
-    setFiles((prev) => prev.filter((_, i) => i !== index));
-    setThumbnails((prev) => prev.filter((_, i) => i !== index));
+    for (let i = 0; i < limitedFiles.length; i++) {
+      try {
+        const res = await prepareImageFile(limitedFiles[i]);
+        prepared.push({
+          id: `${Date.now()}-${i}-${res.file.name}`,
+          file: res.file,
+          src: res.src,
+          img: res.img,
+          status: 'ready',
+          error: null,
+        });
+      } catch (err) {
+        failed.push(`${limitedFiles[i]?.name || 'File'}: ${err?.message || 'Corrupted or unsupported file'}`);
+      }
+    }
+
+    if (prepared.length === 0) {
+      const msg = failed[0] || 'No valid image files found in selection.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (failed.length > 0) {
+      setErrorMsg(`Skipped ${failed.length} unsupported/corrupted file(s): ${failed.join(' | ')}`);
+    }
+
+    setItems(prepared);
+    setIsDrawerOpen(true);
+    showToast(`${prepared.length} image(s) loaded for bulk conversion!`, 'success');
+  }, [showToast]);
+
+  useClipboardPaste(handleFilesSelected, { multiple: true, enabled: true });
+
+  const removeFile = (id) => {
+    setItems((prev) => prev.filter((item) => item.id !== id));
+    setNoticeMsg('');
   };
 
   const handleBulkConvert = async () => {
-    if (!files.length) {
+    if (!items.length) {
+      setErrorMsg('Please select images first!');
       showToast('Please select images first!', 'error');
       return;
     }
 
+    setErrorMsg('');
+    setNoticeMsg('');
     setIsProcessing(true);
     setProgress(0);
 
@@ -53,91 +97,129 @@ export default function BulkPage() {
       const ext = getExt(format);
       const q = quality / 100;
 
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const src = await readFile(file);
-        const img = await loadImage(src);
+      const { resolvedNames, renamedNotices } = deduplicateBatchNames(
+        items.map((it) => it.file),
+        ext
+      );
 
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d');
+      let convertedCount = 0;
+      const failedFiles = [];
+      const updatedItems = [...items];
 
-        if (format === 'image/jpeg') {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = item.img.width;
+          canvas.height = item.img.height;
+          const ctx = canvas.getContext('2d');
+
+          if (format === 'image/jpeg') {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }
+          ctx.drawImage(item.img, 0, 0);
+
+          const blob = await new Promise((res) => canvas.toBlob(res, format, q));
+          if (!blob) {
+            throw new Error(`Browser encoder failed for ${mimeLabel(format)}`);
+          }
+          zip.file(resolvedNames[i], blob);
+          updatedItems[i] = { ...item, status: 'done', outName: resolvedNames[i], error: null };
+          convertedCount++;
+        } catch (fileErr) {
+          const reason = fileErr?.message || 'Failed to encode';
+          updatedItems[i] = { ...item, status: 'error', error: reason };
+          failedFiles.push(`${item.file.name} (${reason})`);
         }
-        ctx.drawImage(img, 0, 0);
 
-        const blob = await new Promise((res) => canvas.toBlob(res, format, q));
-        const cleanName = file.name.replace(/\.[^.]+$/, '');
-        zip.file(`${cleanName}.${ext}`, blob);
+        setProgress(Math.round(((i + 1) / items.length) * 100));
+      }
 
-        setProgress(Math.round(((i + 1) / files.length) * 100));
+      setItems(updatedItems);
+
+      if (convertedCount === 0) {
+        throw new Error(failedFiles.join(' | ') || 'No images could be converted.');
       }
 
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       downloadBlob(zipBlob, 'imagetrim_bulk_converted.zip');
-      confetti({ particleCount: 75, spread: 65, origin: { y: 0.8 } });
-      showToast(`${files.length} images converted and zipped!`, 'success');
+      celebrateOncePerSession();
+
+      if (renamedNotices.length > 0) {
+        setNoticeMsg(
+          `Duplicate basenames detected: automatically kept all files distinct in ZIP: ${renamedNotices.slice(0, 4).join(', ')}${
+            renamedNotices.length > 4 ? ` (+${renamedNotices.length - 4} more)` : ''
+          }`
+        );
+      }
+
+      if (failedFiles.length > 0) {
+        setErrorMsg(`${convertedCount} succeeded, ${failedFiles.length} failed: ${failedFiles.join(' | ')}`);
+        showToast(`${convertedCount} images zipped (${failedFiles.length} failed).`, 'info');
+      } else {
+        showToast(`All ${convertedCount} images converted and zipped!`, 'success');
+      }
     } catch (err) {
       console.error(err);
-      showToast('Error during bulk conversion.', 'error');
+      const msg = err?.message || 'Error during bulk conversion.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setIsProcessing(false);
       setTimeout(() => setProgress(0), 2000);
     }
   };
 
+  const handleClearAll = () => {
+    setItems([]);
+    setErrorMsg('');
+    setNoticeMsg('');
+  };
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Hero Header */}
-      <div className="text-center max-w-2xl mx-auto mb-10">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#fffefb] dark:bg-[#1a1a1a] text-[#201515] dark:text-[#fffefb] border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] shadow-xs mb-3">
-          <Sparkles className="w-3.5 h-3.5 text-[#ff4f00]" /> High-Throughput Batch Engine
-        </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#201515] dark:text-[#fffefb] mb-3">
-          Bulk <span className="text-[#ff4f00]">Image Converter</span>
-        </h1>
-        <p className="text-sm sm:text-base text-[#605d52] dark:text-[#9f9b8f]">
-          Upload up to 50 images, convert them simultaneously in-browser, and download a single compressed ZIP archive.
-        </p>
-      </div>
+    <div className="w-full py-4 sm:py-5">
+      <SEO
+        title={seo.title}
+        description={seo.description}
+        keywords={seo.keywords}
+        canonical={seo.canonical}
+        toolName={seo.toolName}
+        toolCategory={seo.toolCategory}
+        breadcrumbs={seo.breadcrumbs}
+        faqList={content.faqs}
+      />
 
-      {files.length === 0 ? (
-        <UploadZone
-          onFilesSelected={handleFilesSelected}
-          multiple={true}
-          title="Drop multiple images here (up to 50)"
-          subtitle="Supports JPG, PNG, WEBP, AVIF, TIFF, BMP, SVG"
-        />
-      ) : (
-        <div className="p-6 sm:p-8 rounded-lg sm:rounded-xl border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#121212] shadow-sm animate-fade-up">
-          <div className="flex items-center justify-between mb-6 pb-4 border-b border-[rgba(32,21,21,0.1)] dark:border-[rgba(255,255,255,0.1)] flex-wrap gap-3">
-            <h3 className="text-base sm:text-lg font-bold text-[#201515] dark:text-[#fffefb] flex items-center gap-2">
-              <Layers className="w-5 h-5 text-[#ff4f00]" /> {files.length} Images in Batch
-            </h3>
-            <button
-              onClick={() => {
-                setFiles([]);
-                setThumbnails([]);
-              }}
-              className="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 hover:bg-red-100 dark:hover:bg-red-900/60 transition-colors"
-            >
-              <X className="w-3.5 h-3.5" /> Clear All
-            </button>
-          </div>
-
-          {/* Controls */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
+      <StudioWorkspace
+        compactHero={{
+          badge: 'High-Throughput Batch Engine',
+          h1Prefix: seo.h1Prefix,
+          h1Accent: seo.h1Accent,
+          subtitle: seo.heroSubtitle,
+        }}
+        hasSelection={items.length > 0}
+        isDrawerOpen={isDrawerOpen}
+        onToggleDrawer={() => setIsDrawerOpen((prev) => !prev)}
+        drawerLabel="Batch Panel"
+        errorMessage={errorMsg}
+        onDismissError={() => setErrorMsg('')}
+        warningMessage={noticeMsg}
+        previewTitle={items.length > 0 ? `Batch Queue Preview (${items.length} Images)` : ''}
+        drawerIcon={<Layers className="w-4 h-4" />}
+        drawerTitle={`${items.length} Images in Batch`}
+        drawerSubtitle={`Target format: ${mimeLabel(format)}`}
+        onRemove={handleClearAll}
+        removeLabel="Clear All"
+        drawerContent={
+          <div className="p-3 rounded-lg bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)] space-y-3">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#605d52] dark:text-[#9f9b8f] mb-2">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-[#333333] dark:text-[#d1d2d5] mb-1.5">
                 Convert All To
               </label>
               <select
                 value={format}
                 onChange={(e) => setFormat(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-md border border-[rgba(32,21,21,0.16)] dark:border-[rgba(255,255,255,0.18)] bg-[#fffefb] dark:bg-[#1a1a1a] text-[#201515] dark:text-[#fffefb] font-medium text-sm outline-none focus:ring-2 focus:ring-[#ff4f00]"
+                className="w-full px-2.5 py-2 rounded-md border border-[rgba(24,30,21,0.16)] dark:border-[rgba(255,255,255,0.18)] bg-[#ffffff] dark:bg-[#181c16] text-[#181e15] dark:text-[#ffffff] font-medium text-xs outline-none focus:ring-2 focus:ring-[#6d28d9] dark:focus:ring-[#c190ff]"
               >
                 <option value="image/jpeg">JPG / JPEG</option>
                 <option value="image/png">PNG</option>
@@ -147,11 +229,11 @@ export default function BulkPage() {
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-[#605d52] dark:text-[#9f9b8f]">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-[#333333] dark:text-[#d1d2d5]">
                   Batch Quality
                 </label>
-                <span className="text-xs font-bold text-[#ff4f00]">{quality}%</span>
+                <span className="text-xs font-bold text-[#6d28d9] dark:text-[#c190ff]">{quality}%</span>
               </div>
               <input
                 type="range"
@@ -159,70 +241,102 @@ export default function BulkPage() {
                 max="100"
                 value={quality}
                 onChange={(e) => setQuality(Number(e.target.value))}
-                className="w-full h-2 accent-[#ff4f00] bg-[rgba(32,21,21,0.1)] dark:bg-[rgba(255,255,255,0.1)] rounded-lg cursor-pointer"
+                className="w-full h-1.5 accent-[#6d28d9] dark:accent-[#c190ff] bg-[rgba(24,30,21,0.1)] dark:bg-[rgba(255,255,255,0.1)] rounded-lg cursor-pointer"
               />
             </div>
-          </div>
 
-          {/* Progress Bar */}
-          {isProcessing && (
-            <div className="mb-6">
-              <div className="flex justify-between text-xs font-semibold text-[#605d52] dark:text-[#9f9b8f] mb-1.5">
-                <span>Converting batch images...</span>
-                <span className="font-bold text-[#ff4f00]">{progress}%</span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-[rgba(32,21,21,0.1)] dark:bg-[rgba(255,255,255,0.1)] overflow-hidden">
-                <div
-                  style={{ width: `${progress}%` }}
-                  className="h-full bg-[#ff4f00] transition-all duration-200"
-                />
-              </div>
+            <div className="text-[11px] text-[#333333] dark:text-[#d1d2d5] leading-snug pt-1 border-t border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
+              Duplicate filenames sharing base names are automatically kept distinct inside the downloaded ZIP.
             </div>
-          )}
-
-          {/* Thumbnail Gallery Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 mb-6 max-h-96 overflow-y-auto pr-1">
-            {thumbnails.map((thumb, idx) => (
-              <div
-                key={idx}
-                className="relative p-2.5 rounded-md border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f4f0] dark:bg-[#0a0a0a] text-center flex flex-col justify-between"
-              >
-                <button
-                  onClick={() => removeFile(idx)}
-                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#201515] dark:bg-[#fffefb] text-[#fffefb] dark:text-[#201515] text-[10px] flex items-center justify-center font-bold shadow-xs hover:bg-red-600 dark:hover:bg-red-600 dark:hover:text-white transition-colors"
-                  title="Remove this image"
-                >
-                  ✕
-                </button>
-                <img
-                  src={thumb.src}
-                  alt={thumb.name}
-                  className="h-16 w-full object-cover rounded-sm mb-1.5 border border-[rgba(32,21,21,0.08)] dark:border-[rgba(255,255,255,0.08)] bg-white dark:bg-[#1a1a1a]"
-                />
-                <div className="text-[11px] font-semibold text-[#201515] dark:text-[#fffefb] truncate">
-                  {thumb.name}
+          </div>
+        }
+        actions={
+          items.length > 0 ? (
+            <button
+              onClick={handleBulkConvert}
+              disabled={isProcessing}
+              className="w-full flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#c190ff] hover:bg-[#b178ff] active:bg-[#a160ff] text-[#181e15] font-bold text-xs sm:text-sm shadow-sm transition-all disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
+            >
+              <Download className="w-4 h-4" />
+              {isProcessing ? `Processing ${progress}%...` : `Convert All & Download ZIP (${items.length} images)`}
+            </button>
+          ) : null
+        }
+      >
+        {items.length === 0 ? (
+          <UploadZone
+            compact
+            enablePaste={false}
+            onFilesSelected={handleFilesSelected}
+            multiple={true}
+            title="Drop multiple images here (up to 50)"
+            subtitle="Supports JPG, PNG, WEBP, AVIF, TIFF, BMP, SVG, HEIC"
+          />
+        ) : (
+          <>
+            {isProcessing && (
+              <div className="mb-3.5 p-3 rounded-xl bg-[#f5f5f7] dark:bg-[#0b0d0a] border border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.1)]">
+                <div className="flex justify-between text-xs font-semibold text-[#333333] dark:text-[#d1d2d5] mb-1">
+                  <span>Converting batch images...</span>
+                  <span className="font-bold text-[#6d28d9] dark:text-[#c190ff]">{progress}%</span>
                 </div>
-                <div className="text-[10px] text-[#605d52] dark:text-[#9f9b8f] font-semibold">
-                  {fmtBytes(thumb.size)}
+                <div className="w-full h-2 rounded-full bg-[rgba(24,30,21,0.1)] dark:bg-[rgba(255,255,255,0.1)] overflow-hidden">
+                  <div
+                    style={{ width: `${progress}%` }}
+                    className="h-full bg-[#6d28d9] dark:bg-[#c190ff] transition-all duration-200"
+                  />
                 </div>
               </div>
-            ))}
-          </div>
+            )}
 
-          {/* Convert & ZIP Button */}
-          <button
-            onClick={handleBulkConvert}
-            disabled={isProcessing}
-            className="w-full flex items-center justify-center gap-2 px-6 py-3.5 rounded-md bg-[#ff4f00] hover:bg-[#e04500] active:bg-[#c93e00] text-[#fffefb] font-bold text-sm shadow-sm transition-all disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4f00]"
-          >
-            <Download className="w-5 h-5" />
-            {isProcessing ? `Processing ${progress}%...` : `Convert All & Download ZIP (${files.length} images)`}
-          </button>
-        </div>
-      )}
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5 mb-3.5 max-h-[340px] overflow-y-auto pt-2 pr-1">
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  className={`relative p-2 rounded-md border text-center flex flex-col justify-between ${
+                    item.status === 'error'
+                      ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/20'
+                      : item.status === 'done'
+                      ? 'border-emerald-300 dark:border-emerald-800 bg-[#fafafa] dark:bg-[#0b0d0a]'
+                      : 'border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#fafafa] dark:bg-[#0b0d0a]'
+                  }`}
+                >
+                  <button
+                    onClick={() => removeFile(item.id)}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#181e15] dark:bg-[#ffffff] text-[#ffffff] dark:text-[#181e15] text-[10px] flex items-center justify-center font-bold shadow-xs hover:bg-red-600 dark:hover:bg-red-600 dark:hover:text-white transition-colors"
+                    title="Remove this image"
+                  >
+                    ✕
+                  </button>
+                  <img
+                    src={item.src}
+                    alt={`Batch thumbnail for ${item.file.name}`}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-16 w-full object-cover rounded-sm mb-1 border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.08)] bg-white dark:bg-[#181c16]"
+                  />
+                  <div className="text-[10px] font-semibold text-[#181e15] dark:text-[#ffffff] truncate" title={item.outName || item.file.name}>
+                    {item.outName || item.file.name}
+                  </div>
+                  <div className="text-[9px] font-semibold mt-0.5">
+                    {item.status === 'error' ? (
+                      <span className="text-red-600 dark:text-red-400">Failed</span>
+                    ) : item.status === 'done' ? (
+                      <span className="text-emerald-600 dark:text-emerald-400">Saved · {fmtBytes(item.file.size)}</span>
+                    ) : (
+                      <span className="text-[#333333] dark:text-[#d1d2d5]">{fmtBytes(item.file.size)}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </StudioWorkspace>
 
-      <FaqSection />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <ToolContentSection content={content} />
+      </div>
     </div>
   );
 }
-

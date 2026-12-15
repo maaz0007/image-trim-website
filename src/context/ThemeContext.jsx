@@ -6,7 +6,7 @@ export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem('imagetrim_theme');
     if (saved) return saved;
-    // Default to light (Zapier's iconic warm cream style)
+    // Default to light high-contrast surface
     return 'light';
   });
 

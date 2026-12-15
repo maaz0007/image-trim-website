@@ -1,199 +1,320 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
+import SEO from '../components/SEO';
+import { PAGE_SEO } from '../seo/seoConfig';
+import { TOOL_CONTENT } from '../seo/toolContent';
 import UploadZone from '../components/UploadZone';
-import FaqSection from '../components/FaqSection';
-import { readFile, fmtBytes, downloadBlob } from '../utils/imageUtils';
+import StudioWorkspace from '../components/StudioWorkspace';
+import ToolContentSection from '../components/ToolContentSection';
+import useClipboardPaste from '../hooks/useClipboardPaste';
+import {
+  prepareImageFile,
+  loadImage,
+  fmtBytes,
+  downloadBlob,
+  celebrateOncePerSession,
+} from '../utils/imageUtils';
 import { useToast } from '../context/ToastContext';
-import { Code2, Copy, Download, Sparkles, Check, Image as ImageIcon } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import { Code2, Copy, Download, Sparkles, Check, Image as ImageIcon, AlertTriangle } from 'lucide-react';
 
-export default function Base64Page() {
+export default function Base64Page({ seoKey = 'base64' }) {
   const { showToast } = useToast();
+  const seo = PAGE_SEO[seoKey] || PAGE_SEO.base64;
+  const content = TOOL_CONTENT[seoKey] || TOOL_CONTENT.base64;
 
   // Image to Base64 State
   const [b64File, setB64File] = useState(null);
   const [b64Output, setB64Output] = useState('');
   const [copied, setCopied] = useState(false);
+  const [encodeError, setEncodeError] = useState('');
+  const [isEncodeDrawerOpen, setIsEncodeDrawerOpen] = useState(true);
 
   // Base64 to Image State
   const [rawInput, setRawInput] = useState('');
   const [decodedSrc, setDecodedSrc] = useState(null);
+  const [decodeError, setDecodeError] = useState('');
+  const [isValidatingDecode, setIsValidatingDecode] = useState(false);
+  const [isDecodeDrawerOpen, setIsDecodeDrawerOpen] = useState(true);
 
-  const handleImageUploaded = async (files) => {
-    const file = files[0];
+  const decodeValidationId = useRef(0);
+
+  const handleImageUploaded = useCallback(async (files) => {
+    const file = files?.[0];
     if (!file) return;
+    setEncodeError('');
 
     try {
-      setB64File(file);
-      const src = await readFile(file);
-      setB64Output(src);
+      const prep = await prepareImageFile(file);
+      setB64File(prep.file);
+      setB64Output(prep.src);
+      setIsEncodeDrawerOpen(true);
       showToast('Base64 string generated!', 'success');
     } catch (err) {
-      showToast('Error reading image file.', 'error');
+      const msg = err?.message || 'Error reading image file.';
+      setEncodeError(msg);
+      showToast(msg, 'error');
     }
-  };
+  }, [showToast]);
 
-  const copyToClipboard = () => {
+  useClipboardPaste(handleImageUploaded, { multiple: false, enabled: true });
+
+  const copyToClipboard = async () => {
     if (!b64Output) return;
-    navigator.clipboard.writeText(b64Output).then(() => {
+    try {
+      await navigator.clipboard.writeText(b64Output);
       setCopied(true);
       showToast('Base64 copied to clipboard!', 'success');
       setTimeout(() => setCopied(false), 2000);
-    });
+    } catch {
+      setEncodeError('Clipboard write permission denied. Please select and copy the text manually.');
+      showToast('Clipboard permission denied.', 'error');
+    }
   };
 
-  const handleDecodeInput = (text) => {
+  const handleDecodeInput = async (text) => {
     setRawInput(text);
     const trimmed = text.trim();
+    const checkId = ++decodeValidationId.current;
+
     if (!trimmed) {
       setDecodedSrc(null);
+      setDecodeError('');
+      setIsValidatingDecode(false);
       return;
     }
 
-    const src = trimmed.startsWith('data:') ? trimmed : `data:image/png;base64,${trimmed}`;
-    setDecodedSrc(src);
+    // Validate Data URI or raw Base64 character format before image load
+    let candidateSrc = '';
+    if (/^data:/i.test(trimmed)) {
+      if (!/^data:image\/[a-z0-9.+-]+(?:;charset=[^;,]+)?;base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+        setDecodedSrc(null);
+        setDecodeError('Malformed image Data URI. Expected "data:image/<format>;base64,<valid-base64>".');
+        setIsValidatingDecode(false);
+        return;
+      }
+      candidateSrc = trimmed.replace(/\s+/g, '');
+    } else {
+      const cleaned = trimmed.replace(/\s+/g, '');
+      if (cleaned.length < 16 || !/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
+        setDecodedSrc(null);
+        setDecodeError('Invalid Base64 characters. Please paste valid Base64 image data or a data:image/... URI.');
+        setIsValidatingDecode(false);
+        return;
+      }
+      candidateSrc = `data:image/png;base64,${cleaned}`;
+    }
+
+    setIsValidatingDecode(true);
+    setDecodeError('');
+
+    try {
+      await loadImage(candidateSrc);
+      if (checkId !== decodeValidationId.current) return;
+      setDecodedSrc(candidateSrc);
+      setDecodeError('');
+    } catch {
+      if (checkId !== decodeValidationId.current) return;
+      setDecodedSrc(null);
+      setDecodeError('Base64 data could not be decoded into a valid image (corrupt or unsupported format).');
+    } finally {
+      if (checkId === decodeValidationId.current) {
+        setIsValidatingDecode(false);
+      }
+    }
   };
 
   const handleDownloadDecoded = async () => {
-    if (!decodedSrc) return;
+    if (!decodedSrc || decodeError) return;
     try {
       const response = await fetch(decodedSrc);
       const blob = await response.blob();
-      downloadBlob(blob, 'decoded_image.png');
-      confetti({ particleCount: 50, spread: 50, origin: { y: 0.8 } });
+      const mimeExt = (blob.type || 'image/png').split('/')[1]?.split('+')[0] || 'png';
+      downloadBlob(blob, `decoded_image.${mimeExt}`);
+      celebrateOncePerSession();
       showToast('Decoded image downloaded!', 'success');
-    } catch (err) {
+    } catch {
+      setDecodeError('Invalid Base64 data: unable to create downloadable image.');
       showToast('Invalid Base64 data.', 'error');
     }
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Hero Header */}
-      <div className="text-center max-w-2xl mx-auto mb-10">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#fffefb] dark:bg-[#1a1a1a] text-[#201515] dark:text-[#fffefb] border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] shadow-xs mb-3">
-          <Sparkles className="w-3.5 h-3.5 text-[#ff4f00]" /> Developer Tools &amp; Data URIs
-        </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#201515] dark:text-[#fffefb] mb-3">
-          Base64 <span className="text-[#ff4f00]">Encoder &amp; Decoder</span>
-        </h1>
-        <p className="text-sm sm:text-base text-[#605d52] dark:text-[#9f9b8f]">
-          Convert images directly to Data URIs for fast inline web embedding, or decode raw Base64 strings back into downloadable images.
-        </p>
-      </div>
+    <div className="w-full py-4 sm:py-5">
+      <SEO
+        title={seo.title}
+        description={seo.description}
+        keywords={seo.keywords}
+        canonical={seo.canonical}
+        toolName={seo.toolName}
+        toolCategory={seo.toolCategory}
+        breadcrumbs={seo.breadcrumbs}
+        faqList={content.faqs}
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
-        {/* Card 1: Image to Base64 */}
-        <div className="p-6 sm:p-8 rounded-lg sm:rounded-xl border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#121212] shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold flex items-center gap-2 mb-4 text-[#201515] dark:text-[#fffefb]">
-              <Code2 className="w-5 h-5 text-[#ff4f00]" /> Image → Base64
-            </h3>
-
-            {!b64File ? (
-              <UploadZone
-                onFilesSelected={handleImageUploaded}
-                title="Drop image to encode"
-                subtitle="Outputs clean Data URI string"
-                hint="Click to browse"
-              />
-            ) : (
-              <div className="space-y-4">
-                <div className="flex items-center gap-4 p-3 rounded-md border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f4f0] dark:bg-[#0a0a0a]">
-                  <img
-                    src={b64Output}
-                    alt="Preview"
-                    className="w-16 h-16 rounded-md object-contain border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#121212]"
-                  />
-                  <div className="text-xs truncate">
-                    <span className="font-bold text-[#201515] dark:text-[#fffefb] block truncate">
-                      {b64File.name}
-                    </span>
-                    <span className="text-[#605d52] dark:text-[#9f9b8f]">
-                      {fmtBytes(b64File.size)} · {b64Output.length.toLocaleString()} characters
-                    </span>
-                  </div>
-                </div>
-
-                <textarea
-                  readOnly
-                  value={b64Output}
-                  rows={6}
-                  className="w-full p-3.5 rounded-md border border-[rgba(32,21,21,0.16)] dark:border-[rgba(255,255,255,0.18)] bg-[#fffefb] dark:bg-[#1a1a1a] text-xs font-mono text-[#201515] dark:text-[#fffefb] outline-none resize-none focus:ring-2 focus:ring-[#ff4f00]"
-                />
-              </div>
-            )}
-          </div>
-
-          {b64Output && (
-            <div className="mt-4 flex gap-2">
-              <button
-                onClick={copyToClipboard}
-                className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md bg-[#ff4f00] hover:bg-[#e04500] text-[#fffefb] text-xs font-bold shadow-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4f00]"
-              >
-                {copied ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-                {copied ? 'Copied!' : 'Copy Base64'}
-              </button>
-              <button
-                onClick={() => {
+      {/* Full-Width Compact Workspace 1: Image -> Base64 */}
+      <div className="mb-5">
+        <StudioWorkspace
+          compactHero={{
+            badge: 'Developer Tools & Data URIs',
+            h1Prefix: seo.h1Prefix,
+            h1Accent: seo.h1Accent,
+            subtitle: seo.heroSubtitle,
+          }}
+          hasSelection={Boolean(b64File)}
+          isDrawerOpen={isEncodeDrawerOpen}
+          onToggleDrawer={() => setIsEncodeDrawerOpen((prev) => !prev)}
+          drawerLabel="Base64 Output Drawer"
+          errorMessage={encodeError}
+          onDismissError={() => setEncodeError('')}
+          previewTitle={b64File ? 'Image → Base64 Encoded Preview' : 'Image → Base64 Encoder'}
+          drawerIcon={<Code2 className="w-4 h-4" />}
+          drawerTitle={b64File ? b64File.name : 'Base64 Encoder'}
+          drawerSubtitle={
+            b64File
+              ? `${fmtBytes(b64File.size)} · ${b64Output.length.toLocaleString()} characters`
+              : 'Data URI string generator'
+          }
+          onRemove={
+            b64File
+              ? () => {
                   setB64File(null);
                   setB64Output('');
-                }}
-                className="px-4 py-2.5 rounded-md border border-[rgba(32,21,21,0.16)] dark:border-[rgba(255,255,255,0.2)] bg-[#fffefb] dark:bg-[#1a1a1a] text-xs font-bold text-[#201515] dark:text-[#fffefb] hover:bg-[rgba(32,21,21,0.04)] dark:hover:bg-[rgba(255,255,255,0.06)] transition-colors"
+                  setEncodeError('');
+                }
+              : null
+          }
+          removeLabel="Clear"
+          drawerContent={
+            <div className="p-3 rounded-xl bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)] space-y-1.5">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-[#333333] dark:text-[#d1d2d5]">
+                Base64 Data URI String
+              </label>
+              <textarea
+                readOnly
+                value={b64Output}
+                placeholder="Upload an image on the left to generate its Base64 Data URI string..."
+                rows={7}
+                className="w-full p-2.5 rounded-md border border-[rgba(24,30,21,0.16)] dark:border-[rgba(255,255,255,0.18)] bg-[#f8f8fa] dark:bg-[#181c16] text-[11px] font-mono text-[#181e15] dark:text-[#ffffff] outline-none resize-none focus:ring-2 focus:ring-[#6d28d9] dark:focus:ring-[#c190ff]"
+              />
+            </div>
+          }
+          actions={
+            b64File ? (
+              <button
+                type="button"
+                onClick={copyToClipboard}
+                className="w-full flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-md bg-[#c190ff] hover:bg-[#b178ff] text-[#181e15] text-xs sm:text-sm font-bold shadow-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
               >
-                Clear
+                {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                {copied ? 'Copied!' : 'Copy Base64'}
               </button>
+            ) : null
+          }
+        >
+          {!b64File ? (
+            <UploadZone
+              compact
+              enablePaste={false}
+              onFilesSelected={handleImageUploaded}
+              title="Drop image to encode to Base64"
+              subtitle="Supports JPG, PNG, WebP, SVG, AVIF, HEIC, outputting a clean Data URI string"
+              hint="📋 Click, drop, or paste image (Ctrl+V)"
+            />
+          ) : (
+            <div className="rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.12)] bg-[#fafafa] dark:bg-[#0b0d0a] p-3 sm:p-4 text-center flex items-center justify-center min-h-[180px] sm:min-h-[220px]">
+              <img
+                src={b64Output}
+                alt={`Encoded Base64 preview for ${b64File.name}`}
+                loading="lazy"
+                decoding="async"
+                className="max-h-48 sm:max-h-56 mx-auto rounded-md object-contain border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310]"
+              />
             </div>
           )}
-        </div>
+        </StudioWorkspace>
+      </div>
 
-        {/* Card 2: Base64 to Image */}
-        <div className="p-6 sm:p-8 rounded-lg sm:rounded-xl border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#121212] shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold flex items-center gap-2 mb-4 text-[#201515] dark:text-[#fffefb]">
-              <ImageIcon className="w-5 h-5 text-[#ff4f00]" /> Base64 → Image
-            </h3>
-
-            <p className="text-xs text-[#605d52] dark:text-[#9f9b8f] mb-3 font-semibold">
-              Paste a raw Base64 string or a data:image/... URI below:
-            </p>
-
-            <textarea
-              value={rawInput}
-              onChange={(e) => handleDecodeInput(e.target.value)}
-              placeholder="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."
-              rows={6}
-              className="w-full p-3.5 rounded-md border border-[rgba(32,21,21,0.16)] dark:border-[rgba(255,255,255,0.18)] bg-[#fffefb] dark:bg-[#1a1a1a] text-xs font-mono text-[#201515] dark:text-[#fffefb] outline-none resize-none focus:ring-2 focus:ring-[#ff4f00] mb-4"
-            />
-
-            {decodedSrc && (
-              <div className="p-3 rounded-md border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f4f0] dark:bg-[#0a0a0a] text-center">
-                <span className="text-[11px] font-bold text-[#605d52] dark:text-[#9f9b8f] uppercase tracking-wider block mb-2">
-                  Decoded Image Preview
+      {/* Full-Width Compact Workspace 2: Base64 -> Image */}
+      <div className="mb-8">
+        <StudioWorkspace
+          hasSelection={Boolean(decodedSrc)}
+          isDrawerOpen={isDecodeDrawerOpen}
+          onToggleDrawer={() => setIsDecodeDrawerOpen((prev) => !prev)}
+          drawerLabel="Base64 Input Drawer"
+          errorMessage={decodeError}
+          onDismissError={() => setDecodeError('')}
+          previewTitle="Base64 → Image Decoded Preview"
+          drawerIcon={<ImageIcon className="w-4 h-4" />}
+          drawerTitle="Base64 Decoder"
+          drawerSubtitle={rawInput ? `${rawInput.trim().length.toLocaleString()} chars pasted` : 'Paste Data URI or raw Base64'}
+          onRemove={
+            rawInput
+              ? () => {
+                  setRawInput('');
+                  setDecodedSrc(null);
+                  setDecodeError('');
+                }
+              : null
+          }
+          removeLabel="Clear"
+          drawerContent={
+            <div className="p-3 rounded-xl bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)] space-y-1.5">
+              <p className="text-[11px] text-[#333333] dark:text-[#d1d2d5] font-semibold">
+                Paste a raw Base64 string or a data:image/... URI below:
+              </p>
+              <textarea
+                value={rawInput}
+                onChange={(e) => handleDecodeInput(e.target.value)}
+                placeholder="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."
+                rows={7}
+                className="w-full p-2.5 rounded-md border border-[rgba(24,30,21,0.16)] dark:border-[rgba(255,255,255,0.18)] bg-[#f8f8fa] dark:bg-[#181c16] text-[11px] font-mono text-[#181e15] dark:text-[#ffffff] outline-none resize-none focus:ring-2 focus:ring-[#6d28d9] dark:focus:ring-[#c190ff]"
+              />
+            </div>
+          }
+          actions={
+            <button
+              type="button"
+              onClick={handleDownloadDecoded}
+              disabled={!decodedSrc || Boolean(decodeError) || isValidatingDecode}
+              className="w-full flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-md bg-[#c190ff] hover:bg-[#b178ff] text-[#181e15] text-xs sm:text-sm font-bold shadow-sm transition-all disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
+            >
+              <Download className="w-4 h-4" /> Download Decoded Image
+            </button>
+          }
+        >
+          <div className="rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.12)] bg-[#fafafa] dark:bg-[#0b0d0a] p-3 sm:p-4 text-center flex items-center justify-center min-h-[180px] sm:min-h-[220px]">
+            {isValidatingDecode ? (
+              <div className="text-xs font-semibold text-[#6d28d9] dark:text-[#c190ff] animate-pulse">
+                Validating Base64 image data...
+              </div>
+            ) : decodedSrc && !decodeError ? (
+              <img
+                src={decodedSrc}
+                alt="Decoded image from Base64 Data URI string"
+                loading="lazy"
+                decoding="async"
+                onError={() => {
+                  setDecodedSrc(null);
+                  setDecodeError('Decoded image failed to render cleanly.');
+                }}
+                className="max-h-48 sm:max-h-56 mx-auto rounded-md object-contain border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310]"
+              />
+            ) : (
+              <div className="text-xs text-[#333333] dark:text-[#d1d2d5] flex flex-col items-center gap-2">
+                <ImageIcon className="w-7 h-7 opacity-40" />
+                <span>
+                  {decodeError
+                    ? 'Fix the Base64 input in the right drawer to preview and download.'
+                    : 'Paste a valid Base64 string in the right drawer to preview the decoded image.'}
                 </span>
-                <img
-                  src={decodedSrc}
-                  alt="Decoded"
-                  className="max-h-36 mx-auto rounded-md object-contain border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#121212]"
-                />
               </div>
             )}
           </div>
-
-          {decodedSrc && (
-            <div className="mt-4">
-              <button
-                onClick={handleDownloadDecoded}
-                className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md bg-[#ff4f00] hover:bg-[#e04500] text-[#fffefb] text-xs font-bold shadow-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4f00]"
-              >
-                <Download className="w-4 h-4" /> Download Decoded Image
-              </button>
-            </div>
-          )}
-        </div>
+        </StudioWorkspace>
       </div>
 
-      <FaqSection />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <ToolContentSection content={content} />
+      </div>
     </div>
   );
 }
-

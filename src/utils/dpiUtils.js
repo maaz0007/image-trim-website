@@ -35,12 +35,12 @@ export async function readImageDpi(file) {
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
 
-  // Default fallback for screen displays
+  // Default fallback when metadata is absent or aspect-ratio-only
   const defaultResult = {
     dpiX: 72,
     dpiY: 72,
     unit: 'inches',
-    source: 'Default (Screen standard)',
+    source: 'Not specified in metadata (defaulting to 72/96 DPI for display)',
     hasMetadata: false,
   };
 
@@ -67,11 +67,12 @@ export async function readImageDpi(file) {
           bytes[offset + 7] === 0x46 &&
           bytes[offset + 8] === 0x00
         ) {
-          const unit = bytes[offset + 11]; // 0 = aspect ratio, 1 = dots/inch, 2 = dots/cm
+          const unit = bytes[offset + 11]; // 0 = aspect ratio only, 1 = dots/inch, 2 = dots/cm
           const xDensity = (bytes[offset + 12] << 8) | bytes[offset + 13];
           const yDensity = (bytes[offset + 14] << 8) | bytes[offset + 15];
 
-          if (xDensity > 0 && yDensity > 0) {
+          // unit === 0 means pixel aspect ratio (typically 1:1), NOT physical DPI.
+          if ((unit === 1 || unit === 2) && xDensity > 0 && yDensity > 0) {
             let dpiX = xDensity;
             let dpiY = yDensity;
             if (unit === 2) {
@@ -79,13 +80,15 @@ export async function readImageDpi(file) {
               dpiX = Math.round(xDensity * 2.54);
               dpiY = Math.round(yDensity * 2.54);
             }
-            return {
-              dpiX,
-              dpiY,
-              unit: unit === 2 ? 'cm' : 'inches',
-              source: 'JPEG JFIF Header',
-              hasMetadata: true,
-            };
+            if (dpiX >= 10 && dpiY >= 10) {
+              return {
+                dpiX,
+                dpiY,
+                unit: unit === 2 ? 'cm' : 'inches',
+                source: 'JPEG JFIF Header',
+                hasMetadata: true,
+              };
+            }
           }
         }
       }

@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Scissors, RotateCcw, Download } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Scissors, RotateCcw, AlertCircle } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
-import { downloadBlob } from '../utils/imageUtils';
+import { downloadBlob, loadImage, getExt } from '../utils/imageUtils';
 
 export default function CropTool({ imageSrc, naturalWidth, naturalHeight, outputFormat = 'image/jpeg', onCropped }) {
   const { showToast } = useToast();
@@ -12,158 +12,295 @@ export default function CropTool({ imageSrc, naturalWidth, naturalHeight, output
   const [dispSize, setDispSize] = useState({ w: 0, h: 0 });
   const [crop, setCrop] = useState({ x: 20, y: 20, w: 200, h: 150 });
   const [dragging, setDragging] = useState(null);
+  const [cropError, setCropError] = useState('');
+  const [isExporting, setIsExporting] = useState(false);
   const startRef = useRef({});
-
-  const handleImageLoad = () => {
-    if (!imgRef.current) return;
-    const w = imgRef.current.clientWidth;
-    const h = imgRef.current.clientHeight;
-    setDispSize({ w, h });
-    setCrop({
-      x: Math.round(w * 0.1),
-      y: Math.round(h * 0.1),
-      w: Math.round(w * 0.8),
-      h: Math.round(h * 0.8),
-    });
-  };
-
-  useEffect(() => {
-    if (imgRef.current && imgRef.current.complete) {
-      handleImageLoad();
-    }
-  }, [imageSrc]);
 
   const parseRatio = (r) => {
     if (r === 'free' || !r) return null;
-    if (typeof r === 'number') return r;
+    if (typeof r === 'number') return Number.isFinite(r) && r > 0 ? r : null;
     if (r === '1:1') return 1;
     if (r === '4:3') return 4 / 3;
     if (r === '16:9') return 16 / 9;
     if (r === '3:2') return 3 / 2;
-    const parts = r.split(':').map(Number);
-    if (parts.length === 2 && parts[1] > 0) return parts[0] / parts[1];
+    const parts = String(r).split(':').map(Number);
+    if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && parts[1] > 0) {
+      return parts[0] / parts[1];
+    }
     return null;
   };
 
+  const clampCrop = useCallback((next, size, r) => {
+    const dw = Number.isFinite(size?.w) && size.w > 0 ? size.w : 0;
+    const dh = Number.isFinite(size?.h) && size.h > 0 ? size.h : 0;
+    if (dw <= 0 || dh <= 0) {
+      return { x: 0, y: 0, w: 0, h: 0 };
+    }
+
+    const minDim = Math.min(30, dw, dh);
+    let x = Number.isFinite(next.x) ? next.x : 0;
+    let y = Number.isFinite(next.y) ? next.y : 0;
+    let w = Number.isFinite(next.w) ? next.w : dw * 0.8;
+    let h = Number.isFinite(next.h) ? next.h : dh * 0.8;
+
+    x = Math.max(0, Math.min(dw - minDim, x));
+    y = Math.max(0, Math.min(dh - minDim, y));
+    w = Math.max(minDim, Math.min(dw - x, w));
+    h = Math.max(minDim, Math.min(dh - y, h));
+
+    const numRatio = parseRatio(r);
+    if (numRatio) {
+      const maxW = Math.min(dw - x, (dh - y) * numRatio);
+      w = Math.max(Math.min(minDim, maxW), Math.min(w, maxW));
+      h = w / numRatio;
+      if (y + h > dh) {
+        h = dh - y;
+        w = h * numRatio;
+      }
+      if (x + w > dw) {
+        w = dw - x;
+        h = w / numRatio;
+      }
+    }
+
+    return {
+      x: Math.round(x),
+      y: Math.round(y),
+      w: Math.max(1, Math.round(w)),
+      h: Math.max(1, Math.round(h)),
+    };
+  }, []);
+
+  const syncImageSize = useCallback(() => {
+    if (!imgRef.current) return;
+    const w = imgRef.current.clientWidth;
+    const h = imgRef.current.clientHeight;
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return;
+
+    setDispSize((prev) => {
+      if (prev.w === 0 || prev.h === 0) {
+        const init = clampCrop(
+          {
+            x: Math.round(w * 0.1),
+            y: Math.round(h * 0.1),
+            w: Math.round(w * 0.8),
+            h: Math.round(h * 0.8),
+          },
+          { w, h },
+          ratio
+        );
+        setCrop(init);
+      } else if (prev.w !== w || prev.h !== h) {
+        const rx = w / prev.w;
+        const ry = h / prev.h;
+        setCrop((c) =>
+          clampCrop(
+            { x: c.x * rx, y: c.y * ry, w: c.w * rx, h: c.h * ry },
+            { w, h },
+            ratio
+          )
+        );
+      }
+      return { w, h };
+    });
+  }, [clampCrop, ratio]);
+
+  useEffect(() => {
+    setDispSize({ w: 0, h: 0 });
+    setCropError('');
+    if (imgRef.current && imgRef.current.complete) {
+      syncImageSize();
+    }
+  }, [imageSrc]);
+
+  useEffect(() => {
+    if (!imgRef.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => syncImageSize());
+    observer.observe(imgRef.current);
+    return () => observer.disconnect();
+  }, [syncImageSize]);
+
   const applyRatio = (r) => {
     setRatio(r);
+    setCropError('');
+    if (dispSize.w <= 0 || dispSize.h <= 0) return;
+
     const numRatio = parseRatio(r);
-    if (numRatio && crop.w > 0) {
-      const newH = Math.min(dispSize.h - crop.y, crop.w / numRatio);
-      setCrop((prev) => ({ ...prev, h: Math.round(newH) }));
-    }
+    if (!numRatio) return;
+
+    setCrop((prev) => {
+      // Fit centered or from current top-left using the tightest bounding box
+      const baseAreaSide = Math.min(prev.w, prev.h * numRatio, dispSize.w, dispSize.h * numRatio);
+      const targetW = Math.max(30, baseAreaSide);
+      const targetH = targetW / numRatio;
+      const nextX = Math.min(prev.x, Math.max(0, dispSize.w - targetW));
+      const nextY = Math.min(prev.y, Math.max(0, dispSize.h - targetH));
+      return clampCrop({ x: nextX, y: nextY, w: targetW, h: targetH }, dispSize, r);
+    });
   };
 
-  const handleMouseDown = (e, handleType) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!containerRef.current) return;
+  const getPointerCoords = (e) => {
+    const clientX =
+      e.clientX !== undefined
+        ? e.clientX
+        : e.touches?.[0]?.clientX ?? e.changedTouches?.[0]?.clientX;
+    const clientY =
+      e.clientY !== undefined
+        ? e.clientY
+        : e.touches?.[0]?.clientY ?? e.changedTouches?.[0]?.clientY;
+
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || !containerRef.current) {
+      return null;
+    }
     const rect = containerRef.current.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
+    return { mx: clientX - rect.left, my: clientY - rect.top };
+  };
+
+  const handlePointerDown = (e, handleType) => {
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    const pt = getPointerCoords(e);
+    if (!pt || dispSize.w <= 0 || dispSize.h <= 0) return;
 
     setDragging(handleType);
-    startRef.current = { mx, my, ...crop };
+    startRef.current = { mx: pt.mx, my: pt.my, ...crop };
   };
 
-  const handleMouseMove = (e) => {
-    if (!dragging || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const dx = mx - startRef.current.mx;
-    const dy = my - startRef.current.dy;
+  const handlePointerMove = (e) => {
+    if (!dragging || dispSize.w <= 0 || dispSize.h <= 0) return;
+    const pt = getPointerCoords(e);
+    if (!pt) return;
 
+    const dx = pt.mx - startRef.current.mx;
+    const dy = pt.my - startRef.current.dy;
     const numRatio = parseRatio(ratio);
 
     if (dragging === 'move') {
-      const maxX = dispSize.w - crop.w;
-      const maxY = dispSize.h - crop.h;
+      const maxX = Math.max(0, dispSize.w - crop.w);
+      const maxY = Math.max(0, dispSize.h - crop.h);
       setCrop((prev) => ({
         ...prev,
-        x: Math.max(0, Math.min(maxX, startRef.current.x + dx)),
-        y: Math.max(0, Math.min(maxY, startRef.current.y + dy)),
+        x: Math.round(Math.max(0, Math.min(maxX, startRef.current.x + dx))),
+        y: Math.round(Math.max(0, Math.min(maxY, startRef.current.y + dy))),
       }));
-    } else {
-      let { x, y, w, h } = startRef.current;
-      if (dragging.includes('r')) w = Math.max(30, startRef.current.w + dx);
-      if (dragging.includes('b')) h = Math.max(30, startRef.current.h + dy);
-      if (dragging.includes('l')) {
-        const newW = Math.max(30, startRef.current.w - dx);
-        x = startRef.current.x + (startRef.current.w - newW);
-        w = newW;
-      }
-      if (dragging.includes('t')) {
-        const newH = Math.max(30, startRef.current.h - dy);
-        y = startRef.current.y + (startRef.current.h - newH);
-        h = newH;
-      }
-
-      if (numRatio) {
-        h = Math.round(w / numRatio);
-      }
-
-      x = Math.max(0, Math.min(dispSize.w - 30, x));
-      y = Math.max(0, Math.min(dispSize.h - 30, y));
-      w = Math.min(dispSize.w - x, w);
-      h = Math.min(dispSize.h - y, h);
-
-      setCrop({ x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
+      return;
     }
+
+    let { x, y, w, h } = startRef.current;
+    const minDim = Math.min(30, dispSize.w, dispSize.h);
+
+    if (dragging.includes('r')) w = Math.max(minDim, startRef.current.w + dx);
+    if (dragging.includes('b')) h = Math.max(minDim, startRef.current.h + dy);
+    if (dragging.includes('l')) {
+      const rightEdge = startRef.current.x + startRef.current.w;
+      const newX = Math.max(0, Math.min(rightEdge - minDim, startRef.current.x + dx));
+      x = newX;
+      w = rightEdge - newX;
+    }
+    if (dragging.includes('t')) {
+      const bottomEdge = startRef.current.y + startRef.current.h;
+      const newY = Math.max(0, Math.min(bottomEdge - minDim, startRef.current.y + dy));
+      y = newY;
+      h = bottomEdge - newY;
+    }
+
+    if (numRatio) {
+      if (dragging === 't' || dragging === 'b') {
+        w = h * numRatio;
+      } else {
+        h = w / numRatio;
+      }
+      const maxAllowedW = Math.min(dispSize.w - x, (dispSize.h - y) * numRatio);
+      w = Math.max(Math.min(minDim, maxAllowedW), Math.min(w, maxAllowedW));
+      h = w / numRatio;
+    }
+
+    setCrop(clampCrop({ x, y, w, h }, dispSize, ratio));
   };
 
-  const handleMouseUp = () => {
+  const handlePointerUp = () => {
     setDragging(null);
   };
 
   const handleReset = () => {
-    setCrop({
-      x: Math.round(dispSize.w * 0.1),
-      y: Math.round(dispSize.h * 0.1),
-      w: Math.round(dispSize.w * 0.8),
-      h: Math.round(dispSize.h * 0.8),
-    });
+    setCropError('');
     setRatio('free');
+    if (dispSize.w > 0 && dispSize.h > 0) {
+      setCrop({
+        x: Math.round(dispSize.w * 0.1),
+        y: Math.round(dispSize.h * 0.1),
+        w: Math.round(dispSize.w * 0.8),
+        h: Math.round(dispSize.h * 0.8),
+      });
+    }
   };
 
-  const scaleX = naturalWidth && dispSize.w ? naturalWidth / dispSize.w : 1;
-  const scaleY = naturalHeight && dispSize.h ? naturalHeight / dispSize.h : 1;
-  const actualW = Math.round(crop.w * scaleX);
-  const actualH = Math.round(crop.h * scaleY);
+  const validDisp = Number.isFinite(dispSize.w) && Number.isFinite(dispSize.h) && dispSize.w > 0 && dispSize.h > 0;
+  const scaleX = validDisp && Number.isFinite(naturalWidth) && naturalWidth > 0 ? naturalWidth / dispSize.w : 1;
+  const scaleY = validDisp && Number.isFinite(naturalHeight) && naturalHeight > 0 ? naturalHeight / dispSize.h : 1;
 
-  const handleApplyCrop = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = actualW;
-    canvas.height = actualH;
-    const ctx = canvas.getContext('2d');
+  const rawActualW = Number.isFinite(crop.w) ? Math.max(1, Math.round(crop.w * scaleX)) : 1;
+  const rawActualH = Number.isFinite(crop.h) ? Math.max(1, Math.round(crop.h * scaleY)) : 1;
 
-    const sx = Math.round(crop.x * scaleX);
-    const sy = Math.round(crop.y * scaleY);
+  // Enforce strict pixel equality when 1:1 square ratio is selected
+  const actualW = ratio === 1 ? Math.min(rawActualW, rawActualH) : rawActualW;
+  const actualH = ratio === 1 ? actualW : rawActualH;
 
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      ctx.drawImage(img, sx, sy, actualW, actualH, 0, 0, actualW, actualH);
-      canvas.toBlob((blob) => {
-        if (blob) {
-          if (onCropped) {
-            onCropped(blob, canvas.toDataURL(outputFormat, 0.95));
-          } else {
-            const ext = outputFormat.split('/')[1] || 'jpg';
-            downloadBlob(blob, `cropped_${actualW}x${actualH}.${ext}`);
-            showToast(`Cropped to ${actualW}×${actualH} px!`, 'success');
-          }
-        }
-      }, outputFormat, 0.95);
-    };
-    img.src = imageSrc;
+  const isCropReady = validDisp && Number.isFinite(actualW) && Number.isFinite(actualH) && actualW > 0 && actualH > 0;
+
+  const handleApplyCrop = async () => {
+    setCropError('');
+    if (!imageSrc || !isCropReady) {
+      const msg = 'Crop selection is invalid or image is still loading.';
+      setCropError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const img = await loadImage(imageSrc);
+      const sx = Math.max(0, Math.min(img.width - 1, Math.round(crop.x * scaleX)));
+      const sy = Math.max(0, Math.min(img.height - 1, Math.round(crop.y * scaleY)));
+      const sw = Math.max(1, Math.min(img.width - sx, actualW));
+      const sh = ratio === 1 ? sw : Math.max(1, Math.min(img.height - sy, actualH));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = sw;
+      canvas.height = sh;
+      const ctx = canvas.getContext('2d');
+      if (outputFormat === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, sw, sh);
+      }
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+      const blob = await new Promise((res) => canvas.toBlob(res, outputFormat, 0.95));
+      if (!blob) {
+        throw new Error(`Browser failed to encode cropped ${outputFormat} image.`);
+      }
+
+      if (onCropped) {
+        onCropped(blob, canvas.toDataURL(outputFormat, 0.95));
+      } else {
+        const ext = getExt(outputFormat);
+        downloadBlob(blob, `cropped_${sw}x${sh}.${ext}`);
+        showToast(`Cropped to ${sw}×${sh} px downloaded!`, 'success');
+      }
+    } catch (err) {
+      const msg = err?.message || 'Failed to crop and download image.';
+      setCropError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
-    <div className="p-6 rounded-lg border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#121212] mt-6 shadow-sm">
+    <div className="p-3.5 sm:p-6 rounded-[10px] border border-[rgba(24,30,21,0.14)] dark:border-[rgba(255,255,255,0.16)] bg-[#ffffff] dark:bg-[#111310] mt-3 sm:mt-4 shadow-sm">
       <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
-        <h3 className="font-primary text-base font-bold text-[#201515] dark:text-[#fffefb] flex items-center gap-2">
-          <Scissors className="w-4 h-4 text-[#ff4f00]" /> Interactive Visual Crop
+        <h3 className="font-primary text-base font-semibold text-[#181e15] dark:text-[#ffffff] flex items-center gap-2">
+          <Scissors className="w-4 h-4 text-[#6d28d9] dark:text-[#c190ff]" /> Interactive Visual Crop
         </h3>
 
         {/* Aspect Ratio Buttons */}
@@ -177,11 +314,12 @@ export default function CropTool({ imageSrc, naturalWidth, naturalHeight, output
           ].map((item) => (
             <button
               key={item.label}
+              type="button"
               onClick={() => applyRatio(item.val)}
-              className={`px-3 py-1 rounded-full border transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#ff4f00] outline-none ${
+              className={`px-3 py-1 rounded-[100px] border transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff] outline-none ${
                 ratio === item.val
-                  ? 'bg-[#201515] border-[#201515] text-[#fffefb] dark:bg-[#fffefb] dark:border-[#fffefb] dark:text-[#201515]'
-                  : 'border-[rgba(32,21,21,0.15)] dark:border-[rgba(255,255,255,0.18)] text-[#36342e] dark:text-[#a0a8c0] hover:border-[#201515]'
+                  ? 'bg-[#181e15] border-[#181e15] text-[#ffffff] dark:bg-[#c190ff] dark:border-[#c190ff] dark:text-[#181e15]'
+                  : 'border-[rgba(24,30,21,0.18)] dark:border-[rgba(255,255,255,0.2)] text-[#333333] dark:text-[#d1d2d5] hover:border-[#181e15] dark:hover:border-[#c190ff]'
               }`}
             >
               {item.label}
@@ -190,78 +328,99 @@ export default function CropTool({ imageSrc, naturalWidth, naturalHeight, output
         </div>
       </div>
 
+      {cropError && (
+        <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs font-semibold text-red-700 dark:text-red-300 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{cropError}</span>
+        </div>
+      )}
+
       {/* Cropper Workspace */}
-      <div
-        ref={containerRef}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-        className="relative inline-block max-w-full overflow-hidden select-none rounded-md border border-[rgba(32,21,21,0.12)] dark:border-[rgba(255,255,255,0.14)] mx-auto bg-black/50"
-      >
-        <img
-          ref={imgRef}
-          src={imageSrc}
-          alt="To crop"
-          onLoad={handleImageLoad}
-          className="max-h-[380px] max-w-full block object-contain pointer-events-none"
-        />
+      <div className="text-center">
+        <div
+          ref={containerRef}
+          onMouseMove={handlePointerMove}
+          onMouseUp={handlePointerUp}
+          onMouseLeave={handlePointerUp}
+          onTouchMove={handlePointerMove}
+          onTouchEnd={handlePointerUp}
+          className="relative inline-block max-w-full overflow-hidden select-none rounded-[5px] border border-[rgba(24,30,21,0.14)] dark:border-[rgba(255,255,255,0.16)] mx-auto bg-black/50 touch-none"
+        >
+          <img
+            ref={imgRef}
+            src={imageSrc}
+            alt="Image selected for interactive cropping"
+            onLoad={syncImageSize}
+            onError={() => setCropError('Unable to load image for cropping. Please try a different file.')}
+            className="max-h-[300px] sm:max-h-[420px] max-w-full block object-contain pointer-events-none"
+          />
 
-        {/* Crop Selection Box */}
-        {dispSize.w > 0 && (
-          <div
-            style={{
-              left: `${crop.x}px`,
-              top: `${crop.y}px`,
-              width: `${crop.w}px`,
-              height: `${crop.h}px`,
-            }}
-            onMouseDown={(e) => handleMouseDown(e, 'move')}
-            className="absolute border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] cursor-move z-10 box-border"
-          >
-            {/* Grid overlay lines */}
-            <div className="w-full h-full grid grid-cols-3 grid-rows-3 pointer-events-none opacity-40">
-              <div className="border-r border-b border-dashed border-white/60"></div>
-              <div className="border-r border-b border-dashed border-white/60"></div>
-              <div className="border-b border-dashed border-white/60"></div>
-              <div className="border-r border-b border-dashed border-white/60"></div>
-              <div className="border-r border-b border-dashed border-white/60"></div>
-              <div className="border-b border-dashed border-white/60"></div>
-              <div className="border-r border-dashed border-white/60"></div>
-              <div className="border-r border-dashed border-white/60"></div>
-              <div></div>
+          {/* Crop Selection Box */}
+          {validDisp && (
+            <div
+              style={{
+                left: `${crop.x}px`,
+                top: `${crop.y}px`,
+                width: `${crop.w}px`,
+                height: `${crop.h}px`,
+              }}
+              onMouseDown={(e) => handlePointerDown(e, 'move')}
+              onTouchStart={(e) => handlePointerDown(e, 'move')}
+              className="absolute border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] cursor-move z-10 box-border"
+            >
+              {/* Grid overlay lines */}
+              <div className="w-full h-full grid grid-cols-3 grid-rows-3 pointer-events-none opacity-40">
+                <div className="border-r border-b border-dashed border-white/60"></div>
+                <div className="border-r border-b border-dashed border-white/60"></div>
+                <div className="border-b border-dashed border-white/60"></div>
+                <div className="border-r border-b border-dashed border-white/60"></div>
+                <div className="border-r border-b border-dashed border-white/60"></div>
+                <div className="border-b border-dashed border-white/60"></div>
+                <div className="border-r border-dashed border-white/60"></div>
+                <div className="border-r border-dashed border-white/60"></div>
+                <div></div>
+              </div>
+
+              {/* Corner & edge handles (larger touch targets on mobile) */}
+              <div onMouseDown={(e) => handlePointerDown(e, 'tl')} onTouchStart={(e) => handlePointerDown(e, 'tl')} className="absolute -top-2.5 -left-2.5 sm:-top-1.5 sm:-left-1.5 w-5 h-5 sm:w-3.5 sm:h-3.5 bg-white border-2 border-[#c190ff] rounded-[5px] cursor-nw-resize" />
+              <div onMouseDown={(e) => handlePointerDown(e, 'tr')} onTouchStart={(e) => handlePointerDown(e, 'tr')} className="absolute -top-2.5 -right-2.5 sm:-top-1.5 sm:-right-1.5 w-5 h-5 sm:w-3.5 sm:h-3.5 bg-white border-2 border-[#c190ff] rounded-[5px] cursor-ne-resize" />
+              <div onMouseDown={(e) => handlePointerDown(e, 'bl')} onTouchStart={(e) => handlePointerDown(e, 'bl')} className="absolute -bottom-2.5 -left-2.5 sm:-bottom-1.5 sm:-left-1.5 w-5 h-5 sm:w-3.5 sm:h-3.5 bg-white border-2 border-[#c190ff] rounded-[5px] cursor-sw-resize" />
+              <div onMouseDown={(e) => handlePointerDown(e, 'br')} onTouchStart={(e) => handlePointerDown(e, 'br')} className="absolute -bottom-2.5 -right-2.5 sm:-bottom-1.5 sm:-right-1.5 w-5 h-5 sm:w-3.5 sm:h-3.5 bg-white border-2 border-[#c190ff] rounded-[5px] cursor-se-resize" />
+              <div onMouseDown={(e) => handlePointerDown(e, 't')} onTouchStart={(e) => handlePointerDown(e, 't')} className="absolute -top-2.5 sm:-top-1.5 left-1/2 -translate-x-1/2 w-5 h-5 sm:w-3.5 sm:h-3.5 bg-white border-2 border-[#c190ff] rounded-[5px] cursor-n-resize" />
+              <div onMouseDown={(e) => handlePointerDown(e, 'b')} onTouchStart={(e) => handlePointerDown(e, 'b')} className="absolute -bottom-2.5 sm:-bottom-1.5 left-1/2 -translate-x-1/2 w-5 h-5 sm:w-3.5 sm:h-3.5 bg-white border-2 border-[#c190ff] rounded-[5px] cursor-s-resize" />
+              <div onMouseDown={(e) => handlePointerDown(e, 'l')} onTouchStart={(e) => handlePointerDown(e, 'l')} className="absolute top-1/2 -left-2.5 sm:-left-1.5 -translate-y-1/2 w-5 h-5 sm:w-3.5 sm:h-3.5 bg-white border-2 border-[#c190ff] rounded-[5px] cursor-w-resize" />
+              <div onMouseDown={(e) => handlePointerDown(e, 'r')} onTouchStart={(e) => handlePointerDown(e, 'r')} className="absolute top-1/2 -right-2.5 sm:-right-1.5 -translate-y-1/2 w-5 h-5 sm:w-3.5 sm:h-3.5 bg-white border-2 border-[#c190ff] rounded-[5px] cursor-e-resize" />
             </div>
-
-            {/* Corner & edge handles */}
-            <div onMouseDown={(e) => handleMouseDown(e, 'tl')} className="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 bg-white border-2 border-[#ff4f00] rounded-xs cursor-nw-resize" />
-            <div onMouseDown={(e) => handleMouseDown(e, 'tr')} className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-white border-2 border-[#ff4f00] rounded-xs cursor-ne-resize" />
-            <div onMouseDown={(e) => handleMouseDown(e, 'bl')} className="absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 bg-white border-2 border-[#ff4f00] rounded-xs cursor-sw-resize" />
-            <div onMouseDown={(e) => handleMouseDown(e, 'br')} className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-white border-2 border-[#ff4f00] rounded-xs cursor-se-resize" />
-            <div onMouseDown={(e) => handleMouseDown(e, 't')} className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white border-2 border-[#ff4f00] rounded-xs cursor-n-resize" />
-            <div onMouseDown={(e) => handleMouseDown(e, 'b')} className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white border-2 border-[#ff4f00] rounded-xs cursor-s-resize" />
-            <div onMouseDown={(e) => handleMouseDown(e, 'l')} className="absolute top-1/2 -left-1.5 -translate-y-1/2 w-3.5 h-3.5 bg-white border-2 border-[#ff4f00] rounded-xs cursor-w-resize" />
-            <div onMouseDown={(e) => handleMouseDown(e, 'r')} className="absolute top-1/2 -right-1.5 -translate-y-1/2 w-3.5 h-3.5 bg-white border-2 border-[#ff4f00] rounded-xs cursor-e-resize" />
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Info & Action Buttons */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[rgba(32,21,21,0.08)] dark:border-[rgba(255,255,255,0.08)]">
-        <div className="text-xs text-[#605d52] dark:text-[#a0a8c0] font-semibold">
-          Crop Selection: <strong className="text-[#201515] dark:text-[#fffefb]">{actualW} × {actualH} px</strong>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.1)]">
+        <div className="text-xs text-[#333333] dark:text-[#d1d2d5] font-semibold">
+          Crop Selection: <strong className="text-[#181e15] dark:text-[#ffffff]">{isCropReady ? `${actualW} × ${actualH} px` : 'Calculating...'}</strong>
+          {ratio === 1 && isCropReady && (
+            <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#c190ff]/30 text-[#181e15] dark:text-[#c190ff]">
+              1:1 Square Locked
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full sm:w-auto items-center gap-2">
           <button
+            type="button"
             onClick={handleReset}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-md border border-[rgba(32,21,21,0.18)] dark:border-[rgba(255,255,255,0.2)] hover:bg-[rgba(32,21,21,0.04)] dark:hover:bg-[rgba(255,255,255,0.06)] text-xs font-semibold text-[#201515] dark:text-[#fffefb] transition-colors focus-visible:ring-2 focus-visible:ring-[#ff4f00] outline-none"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 rounded-[5px] border border-[rgba(24,30,21,0.2)] dark:border-[rgba(255,255,255,0.22)] hover:bg-[rgba(24,30,21,0.05)] dark:hover:bg-[rgba(255,255,255,0.08)] text-xs font-semibold text-[#181e15] dark:text-[#ffffff] transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff] outline-none"
           >
             <RotateCcw className="w-3.5 h-3.5" /> Reset
           </button>
           <button
+            type="button"
             onClick={handleApplyCrop}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-[#ff4f00] hover:bg-[#e04500] text-white text-xs font-semibold shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-[#ff4f00] outline-none"
+            disabled={!isCropReady || isExporting}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 rounded-[5px] bg-[#c190ff] hover:bg-[#b178ff] text-[#181e15] text-xs font-bold shadow-sm transition-colors duration-200 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff] outline-none"
           >
-            <Scissors className="w-3.5 h-3.5" /> Crop & Download
+            <Scissors className="w-3.5 h-3.5" /> {isExporting ? 'Cropping...' : 'Crop & Download'}
           </button>
         </div>
       </div>

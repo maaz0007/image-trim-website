@@ -1,0 +1,28 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Enforce HTTPS and canonical www.imagetrim.in
+  RewriteCond %{HTTPS} !=on [OR]
+  RewriteCond %{HTTP_HOST} !^www\.imagetrim\.in$ [NC]
+  RewriteRule ^ https://www.imagetrim.in%{REQUEST_URI} [L,R=301]
+
+  # Legacy route 301 redirects
+  RewriteRule ^index\.html$ / [R=301,L]
+  RewriteRule ^compress(\.html)?$ /compress-image [R=301,L]
+  RewriteRule ^convert(\.html)?$ /image-converter [R=301,L]
+  RewriteRule ^resize(\.html)?$ /resize-image [R=301,L]
+  RewriteRule ^crop$ /crop-image [R=301,L]
+  RewriteRule ^pdf(\.html)?$ /image-to-pdf [R=301,L]
+  RewriteRule ^(dpi|dpi-converter|check-dpi)(\.html)?$ /change-image-dpi [R=301,L]
+  RewriteRule ^(remove-bg|removebg)(\.html)?$ /remove-background [R=301,L]
+  RewriteRule ^watermark(\.html)?$ /watermark-image [R=301,L]
+  RewriteRule ^rotate(\.html)?$ /rotate-image [R=301,L]
+  RewriteRule ^base64$ /image-to-base64 [R=301,L]
+  RewriteRule ^bulk$ /bulk-image-converter [R=301,L]
+
+  # SPA fallback for React Router routes
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ /index.html [L]
+</IfModule>
+

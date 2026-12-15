@@ -1,0 +1,33 @@
+# HTTP to HTTPS and non-www to canonical https://www.imagetrim.in
+http://imagetrim.in/* https://www.imagetrim.in/:splat 301!
+https://imagetrim.in/* https://www.imagetrim.in/:splat 301!
+http://www.imagetrim.in/* https://www.imagetrim.in/:splat 301!
+
+# Legacy routes 301 redirects
+/index.html / 301
+/compress /compress-image 301
+/compress.html /compress-image 301
+/convert /image-converter 301
+/convert.html /image-converter 301
+/resize /resize-image 301
+/resize.html /resize-image 301
+/crop /crop-image 301
+/pdf /image-to-pdf 301
+/pdf.html /image-to-pdf 301
+/dpi /change-image-dpi 301
+/dpi.html /change-image-dpi 301
+/dpi-converter /change-image-dpi 301
+/check-dpi /change-image-dpi 301
+/remove-bg /remove-background 301
+/remove-bg.html /remove-background 301
+/removebg /remove-background 301
+/watermark /watermark-image 301
+/watermark.html /watermark-image 301
+/rotate /rotate-image 301
+/rotate.html /rotate-image 301
+/base64 /image-to-base64 301
+/bulk /bulk-image-converter 301
+
+# SPA Fallback
+/* /index.html 200
+

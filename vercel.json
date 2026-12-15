@@ -1,0 +1,45 @@
+{
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "imagetrim.in"
+        }
+      ],
+      "destination": "https://www.imagetrim.in/:path*",
+      "statusCode": 301
+    },
+    { "source": "/index.html", "destination": "/", "statusCode": 301 },
+    { "source": "/compress", "destination": "/compress-image", "statusCode": 301 },
+    { "source": "/compress.html", "destination": "/compress-image", "statusCode": 301 },
+    { "source": "/convert", "destination": "/image-converter", "statusCode": 301 },
+    { "source": "/convert.html", "destination": "/image-converter", "statusCode": 301 },
+    { "source": "/resize", "destination": "/resize-image", "statusCode": 301 },
+    { "source": "/resize.html", "destination": "/resize-image", "statusCode": 301 },
+    { "source": "/crop", "destination": "/crop-image", "statusCode": 301 },
+    { "source": "/pdf", "destination": "/image-to-pdf", "statusCode": 301 },
+    { "source": "/pdf.html", "destination": "/image-to-pdf", "statusCode": 301 },
+    { "source": "/dpi", "destination": "/change-image-dpi", "statusCode": 301 },
+    { "source": "/dpi.html", "destination": "/change-image-dpi", "statusCode": 301 },
+    { "source": "/dpi-converter", "destination": "/change-image-dpi", "statusCode": 301 },
+    { "source": "/check-dpi", "destination": "/change-image-dpi", "statusCode": 301 },
+    { "source": "/remove-bg", "destination": "/remove-background", "statusCode": 301 },
+    { "source": "/remove-bg.html", "destination": "/remove-background", "statusCode": 301 },
+    { "source": "/removebg", "destination": "/remove-background", "statusCode": 301 },
+    { "source": "/watermark", "destination": "/watermark-image", "statusCode": 301 },
+    { "source": "/watermark.html", "destination": "/watermark-image", "statusCode": 301 },
+    { "source": "/rotate", "destination": "/rotate-image", "statusCode": 301 },
+    { "source": "/rotate.html", "destination": "/rotate-image", "statusCode": 301 },
+    { "source": "/base64", "destination": "/image-to-base64", "statusCode": 301 },
+    { "source": "/bulk", "destination": "/bulk-image-converter", "statusCode": 301 }
+  ],
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
+
