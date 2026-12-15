@@ -380,13 +380,16 @@ export async function compressPdf(pdfFile, options = {}) {
 
   notifyProgress(100, numPages, numPages, 'Compression complete!');
 
-  const savingsPercent = Math.max(0, Math.round(((originalSizeVal - compressedSize) / originalSizeVal) * 100));
+  const savingsPercent = compressedSize < originalSizeVal
+    ? Math.max(0, Math.round(((originalSizeVal - compressedSize) / originalSizeVal) * 100))
+    : 0;
 
   return {
     blob: finalBlob,
     originalSize: originalSizeVal,
     compressedSize,
     savingsPercent,
+    isAlreadyOptimized: compressedSize >= originalSizeVal,
     pageCount: numPages,
   };
 }

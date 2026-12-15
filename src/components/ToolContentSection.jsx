@@ -68,7 +68,47 @@ export default function ToolContentSection({ content }) {
           <p className="text-sm sm:text-base text-[#181e15] dark:text-[#d1d2d5] leading-relaxed bg-[#f5f5f7] dark:bg-[#181c16] p-4 rounded-[10px] border-l-4 border-[#c190ff]">
             {content.directSummary}
           </p>
+          {content.citationUrl && content.citationLabel && (
+            <p className="mt-2 text-xs text-[#333333] dark:text-[#d1d2d5]">
+              Reference:{' '}
+              <a
+                href={content.citationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#6d28d9] dark:text-[#c190ff] hover:underline"
+              >
+                {content.citationLabel}
+              </a>
+            </p>
+          )}
         </div>
+
+        {/* 3-Step HowTo Section (synchronized with HowTo JSON-LD) */}
+        {content.howToSteps && content.howToSteps.length > 0 && (
+          <div>
+            <h3 className="font-primary text-base sm:text-lg font-semibold text-[#181e15] dark:text-[#ffffff] mb-3">
+              {content.howToTitle || 'How It Works in 3 Steps'}
+            </h3>
+            <ol className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {content.howToSteps.map((step, idx) => (
+                <li
+                  key={step.name}
+                  className="p-4 rounded-[10px] border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f8fa] dark:bg-[#181c16]"
+                >
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#c190ff] text-[#181e15] text-[11px] font-bold mb-2">
+                    {idx + 1}
+                  </span>
+                  <h4 className="text-sm font-semibold text-[#181e15] dark:text-[#ffffff] mb-1">
+                    {step.name}
+                  </h4>
+                  <p className="text-xs text-[#333333] dark:text-[#d1d2d5] leading-relaxed">
+                    {step.text}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
 
         {/* Sub-Use-Case H3 Sections */}
         {content.subUseCases && content.subUseCases.length > 0 && (

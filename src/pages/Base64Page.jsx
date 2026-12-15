@@ -147,6 +147,7 @@ export default function Base64Page({ seoKey = 'base64' }) {
         toolName={seo.toolName}
         toolCategory={seo.toolCategory}
         breadcrumbs={seo.breadcrumbs}
+        howToSteps={content.howToSteps}
         faqList={content.faqs}
       />
 
@@ -158,6 +159,7 @@ export default function Base64Page({ seoKey = 'base64' }) {
             h1Prefix: seo.h1Prefix,
             h1Accent: seo.h1Accent,
             subtitle: seo.heroSubtitle,
+            directAnswer: content.directSummary,
           }}
           hasSelection={Boolean(b64File)}
           isDrawerOpen={isEncodeDrawerOpen}
@@ -280,6 +282,7 @@ export default function Base64Page({ seoKey = 'base64' }) {
               <Download className="w-4 h-4" /> Download Decoded Image
             </button>
           }
+          belowContent={<ToolContentSection content={content} />}
         >
           <div className="rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.12)] bg-[#fafafa] dark:bg-[#0b0d0a] p-3 sm:p-4 text-center flex items-center justify-center min-h-[180px] sm:min-h-[220px]">
             {isValidatingDecode ? (
@@ -310,10 +313,6 @@ export default function Base64Page({ seoKey = 'base64' }) {
             )}
           </div>
         </StudioWorkspace>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <ToolContentSection content={content} />
       </div>
     </div>
   );

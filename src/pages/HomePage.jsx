@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronDown, Check } from 'lucide-react';
+import { ChevronDown, Check, Clock, X } from 'lucide-react';
 import SEO from '../components/SEO';
 import { PAGE_SEO } from '../seo/seoConfig';
+import { getRecentTools, clearRecentTools } from '../utils/storageUtils';
 import FeaturesSection from '../components/FeaturesSection';
 import WorkYourWaySection from '../components/WorkYourWaySection';
 import ScaleShowcaseSection from '../components/ScaleShowcaseSection';
@@ -13,6 +14,12 @@ const HERO_TOOL_OPTIONS = [
   { path: '/compress-image', label: 'Smart Image Compressor (KB / MB)' },
   { path: '/compress-image-under-100kb', label: 'Compress Image Under 100KB' },
   { path: '/compress-image-to-50kb', label: 'Compress Image to 50KB' },
+  { path: '/compress-image-to-20kb', label: 'Compress Image to 20KB (Signatures)' },
+  { path: '/ssc-photo-and-signature-resize', label: 'SSC Photo & Signature Resize' },
+  { path: '/upsc-photo-resize', label: 'UPSC Photo & Signature Resize' },
+  { path: '/pan-card-photo-signature-resize', label: 'PAN Card Photo & Signature Resize' },
+  { path: '/passport-photo-4x6-print-sheet', label: '4×6 Passport Photo Print Sheet' },
+  { path: '/hindi/photo-ka-size-kam-kare', label: 'Photo Ka Size Kam Kare (Hindi)' },
   { path: '/remove-background', label: 'Remove Background' },
   { path: '/resize-image', label: 'Resize Image' },
   { path: '/crop-image', label: 'Crop Image' },
@@ -33,6 +40,7 @@ export default function HomePage() {
   const navigate = useNavigate();
   const [selectedToolPath, setSelectedToolPath] = useState('/compress-image');
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [recentTools, setRecentTools] = useState(() => getRecentTools());
   const dropdownRef = useRef(null);
 
   const selectedTool =
@@ -150,6 +158,35 @@ export default function HomePage() {
               Open Tool
             </button>
           </form>
+
+          {/* Subtle Recently Used Tools Quick-Access Bar */}
+          {recentTools.length > 0 && (
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#333333] dark:text-[#d1d2d5]">
+                <Clock className="w-3 h-3 text-[#6d28d9] dark:text-[#c190ff]" /> Recently used:
+              </span>
+              {recentTools.map((rt) => (
+                <Link
+                  key={rt.path}
+                  to={rt.path}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[100px] bg-[#ffffff] dark:bg-[#111310] border border-[rgba(24,30,21,0.14)] dark:border-[rgba(255,255,255,0.16)] text-[11px] font-semibold text-[#181e15] dark:text-[#ffffff] hover:border-[#6d28d9] dark:hover:border-[#c190ff] transition-colors"
+                >
+                  <span>{rt.label}</span>
+                </Link>
+              ))}
+              <button
+                type="button"
+                aria-label="Clear recently used tools"
+                onClick={() => {
+                  clearRecentTools();
+                  setRecentTools([]);
+                }}
+                className="p-1 rounded-full text-[#333333] dark:text-[#d1d2d5] hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

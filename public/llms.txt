@@ -1,0 +1,44 @@
+# ImageTrim (https://www.imagetrim.in)
+
+> ImageTrim is a 100% client-side, privacy-first image and PDF utility web application. All compression, resizing, cropping, DPI header editing, background removal, watermarking, format conversion, Base64 encoding, and PDF tools run directly inside the user's web browser using the HTML5 Canvas API, WebAssembly, and local memory. User files are never uploaded to or stored on any server.
+
+## Key Facts
+- Pricing: Free for personal and commercial use (no signup, no daily caps, no watermarks).
+- Privacy Model: Zero server file uploads; all processing stays on the user's computer or mobile phone.
+- Core Tool Count: 12 browser tools plus dedicated India exam, PAN, and print-sheet workflows.
+- Location & Origin: Built in Patna, Bihar, India for students, job applicants, and creators.
+
+## Core Image & PDF Tools
+- Home Hub: https://www.imagetrim.in/
+- Smart Image Compressor: https://www.imagetrim.in/compress-image
+- Compress Image Under 100KB: https://www.imagetrim.in/compress-image-under-100kb
+- Compress Image to 50KB: https://www.imagetrim.in/compress-image-to-50kb
+- Compress Image to 20KB: https://www.imagetrim.in/compress-image-to-20kb
+- Remove Background (On-Device AI Cutout): https://www.imagetrim.in/remove-background
+- Resize Image Online: https://www.imagetrim.in/resize-image
+- Crop Image Online: https://www.imagetrim.in/crop-image
+- Passport Size Photo Maker (35x45mm & 2x2 inch @ 300 DPI): https://www.imagetrim.in/passport-size-photo-maker
+- Image Converter (JPG, PNG, WebP, AVIF, SVG, PDF, BMP, TIFF): https://www.imagetrim.in/image-converter
+- JPG to WebP Converter: https://www.imagetrim.in/jpg-to-webp-converter
+- PNG to JPG Converter: https://www.imagetrim.in/png-to-jpg-converter
+- Image to PDF & PDF Compressor / Merge / Split Suite: https://www.imagetrim.in/image-to-pdf
+- Change Image DPI (200, 300, 600 DPI & Quality Enhancer): https://www.imagetrim.in/change-image-dpi
+- Watermark Image Studio (Text & Brand Logo): https://www.imagetrim.in/watermark-image
+- Rotate, Straighten & Flip Image: https://www.imagetrim.in/rotate-image
+- Image to Base64 Encoder & Decoder: https://www.imagetrim.in/image-to-base64
+- Bulk Image Converter (Up to 50 images to ZIP): https://www.imagetrim.in/bulk-image-converter
+
+## India Exam, PAN & Print-Sheet Form Landing Pages
+- SSC Photo & Signature Resize (3.5x4.5cm 20-50KB & 4x2cm 10-20KB): https://www.imagetrim.in/ssc-photo-and-signature-resize
+- UPSC Photo & Signature Resize (CSE / NDA / CDS): https://www.imagetrim.in/upsc-photo-resize
+- PAN Card Photo & Signature Resize (NSDL / UTIITSL 213x213px 300 DPI): https://www.imagetrim.in/pan-card-photo-signature-resize
+- 4x6 Passport Photo Print Sheet Maker (300 DPI 1200x1800px / 1800x1200px): https://www.imagetrim.in/passport-photo-4x6-print-sheet
+- Photo Ka Size Kam Kare (Hindi Guide & Compressor): https://www.imagetrim.in/hindi/photo-ka-size-kam-kare
+
+## Trust & Information Pages
+- About ImageTrim: https://www.imagetrim.in/about
+- Privacy Policy: https://www.imagetrim.in/privacy-policy
+- Terms of Use: https://www.imagetrim.in/terms
+- Contact Support: https://www.imagetrim.in/contact
+- Everyday Workflows: https://www.imagetrim.in/work-your-way
+

@@ -15,6 +15,12 @@ import {
 import { useToast } from '../context/ToastContext';
 import { Shield, Download, Sparkles, Type, Image as ImageIcon, AlertTriangle } from 'lucide-react';
 
+import {
+  saveToolSettings,
+  loadToolSettings,
+  clearToolSettings,
+} from '../utils/storageUtils';
+
 const POSITIONS = [
   { id: 'top-left', label: '↖' },
   { id: 'top-center', label: '↑' },
@@ -31,24 +37,46 @@ export default function WatermarkPage({ seoKey = 'watermark' }) {
   const { showToast } = useToast();
   const seo = PAGE_SEO[seoKey] || PAGE_SEO.watermark;
   const content = TOOL_CONTENT[seoKey] || TOOL_CONTENT.watermark;
+  const savedWm = loadToolSettings('watermark', {
+    text: '© ImageTrim',
+    fontSize: 40,
+    color: '#ffffff',
+    opacity: 60,
+    style: 'single',
+    position: 'bot-right',
+    logoScalePct: 20,
+  });
+
   const [selectedFile, setSelectedFile] = useState(null);
   const [loadedImg, setLoadedImg] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Watermark parameters
   const [wmMode, setWmMode] = useState('text'); // 'text' | 'logo'
-  const [text, setText] = useState('© ImageTrim');
-  const [fontSize, setFontSize] = useState(40);
-  const [color, setColor] = useState('#ffffff');
+  const [text, setText] = useState(savedWm.text);
+  const [fontSize, setFontSize] = useState(savedWm.fontSize);
+  const [color, setColor] = useState(savedWm.color);
 
   // Logo watermark parameters
   const [logoImg, setLogoImg] = useState(null);
   const [logoName, setLogoName] = useState('');
-  const [logoScalePct, setLogoScalePct] = useState(20); // % of image width
+  const [logoScalePct, setLogoScalePct] = useState(savedWm.logoScalePct); // % of image width
 
-  const [opacity, setOpacity] = useState(60);
-  const [style, setStyle] = useState('single'); // 'single' | 'tile'
-  const [position, setPosition] = useState('bot-right');
+  const [opacity, setOpacity] = useState(savedWm.opacity);
+  const [style, setStyle] = useState(savedWm.style); // 'single' | 'tile'
+  const [position, setPosition] = useState(savedWm.position);
+
+  useEffect(() => {
+    saveToolSettings('watermark', {
+      text,
+      fontSize,
+      color,
+      opacity,
+      style,
+      position,
+      logoScalePct,
+    });
+  }, [text, fontSize, color, opacity, style, position, logoScalePct]);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
 
   const canvasRef = useRef(null);
@@ -134,35 +162,49 @@ export default function WatermarkPage({ seoKey = 'watermark' }) {
         ctx.drawImage(logoImg, x, y, lw, lh);
       }
     } else if (text.trim()) {
-      const actualFontSize = Math.round(fontSize * scale);
-      ctx.font = `bold ${actualFontSize}px Inter, sans-serif`;
-      ctx.fillStyle = color;
+      const padX = Math.max(Math.round(16 * scale), Math.round(cw * 0.03));
+      const padY = Math.max(Math.round(16 * scale), Math.round(ch * 0.03));
+      let actualFontSize = Math.max(10, Math.round(fontSize * scale));
+
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
+      ctx.fillStyle = color;
+      ctx.font = `bold ${actualFontSize}px "Plus Jakarta Sans", sans-serif`;
 
       if (style === 'tile') {
-        const tw = ctx.measureText(text).width + actualFontSize * 2;
-        for (let y = actualFontSize; y < ch; y += actualFontSize * 3) {
-          for (let x = 0; x < cw; x += tw) {
+        const measured = ctx.measureText(text).width;
+        const stepX = Math.max(measured + actualFontSize * 2, actualFontSize * 4);
+        const stepY = actualFontSize * 3;
+        for (let y = padY + actualFontSize / 2; y < ch; y += stepY) {
+          for (let x = padX; x < cw; x += stepX) {
             ctx.fillText(text, x, y);
           }
         }
       } else {
-        const tw = ctx.measureText(text).width;
-        const pad = actualFontSize * 0.8;
+        let tw = ctx.measureText(text).width;
+        const maxAvailableW = Math.max(40, cw - padX * 2);
+        if (tw > maxAvailableW) {
+          actualFontSize = Math.max(10, Math.floor(actualFontSize * (maxAvailableW / tw)));
+          ctx.font = `bold ${actualFontSize}px "Plus Jakarta Sans", sans-serif`;
+          tw = ctx.measureText(text).width;
+        }
 
+        const halfH = Math.ceil(actualFontSize * 0.6);
         const posMap = {
-          'top-left': [pad, pad + actualFontSize / 2],
-          'top-center': [(cw - tw) / 2, pad + actualFontSize / 2],
-          'top-right': [cw - tw - pad, pad + actualFontSize / 2],
-          'mid-left': [pad, ch / 2],
+          'top-left': [padX, padY + halfH],
+          'top-center': [(cw - tw) / 2, padY + halfH],
+          'top-right': [cw - tw - padX, padY + halfH],
+          'mid-left': [padX, ch / 2],
           'center': [(cw - tw) / 2, ch / 2],
-          'mid-right': [cw - tw - pad, ch / 2],
-          'bot-left': [pad, ch - pad - actualFontSize / 2],
-          'bot-center': [(cw - tw) / 2, ch - pad - actualFontSize / 2],
-          'bot-right': [cw - tw - pad, ch - pad - actualFontSize / 2],
+          'mid-right': [cw - tw - padX, ch / 2],
+          'bot-left': [padX, ch - padY - halfH],
+          'bot-center': [(cw - tw) / 2, ch - padY - halfH],
+          'bot-right': [cw - tw - padX, ch - padY - halfH],
         };
 
-        const [x, y] = posMap[position] || posMap.center;
+        const rawPos = posMap[position] || posMap.center;
+        const x = Math.max(padX, Math.min(cw - tw - padX, rawPos[0]));
+        const y = Math.max(padY + halfH, Math.min(ch - padY - halfH, rawPos[1]));
         ctx.fillText(text, x, y);
       }
     }
@@ -243,6 +285,7 @@ export default function WatermarkPage({ seoKey = 'watermark' }) {
         toolName={seo.toolName}
         toolCategory={seo.toolCategory}
         breadcrumbs={seo.breadcrumbs}
+        howToSteps={content.howToSteps}
         faqList={content.faqs}
       />
 
@@ -253,6 +296,7 @@ export default function WatermarkPage({ seoKey = 'watermark' }) {
           h1Prefix: seo.h1Prefix,
           h1Accent: seo.h1Accent,
           subtitle: seo.heroSubtitle,
+          directAnswer: content.directSummary,
         }}
         hasSelection={Boolean(selectedFile)}
         isDrawerOpen={isDrawerOpen}
@@ -450,6 +494,23 @@ export default function WatermarkPage({ seoKey = 'watermark' }) {
                 </div>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setText('© ImageTrim');
+                setFontSize(40);
+                setColor('#ffffff');
+                setOpacity(60);
+                setStyle('single');
+                setPosition('bot-right');
+                setLogoScalePct(20);
+                clearToolSettings('watermark');
+                showToast('Watermark settings reset to defaults.', 'info');
+              }}
+              className="w-full py-1.5 rounded-md border border-[rgba(24,30,21,0.14)] dark:border-[rgba(255,255,255,0.16)] bg-white dark:bg-[#111310] text-[11px] font-semibold text-[#333333] dark:text-[#d1d2d5] hover:border-[#6d28d9] transition-colors"
+            >
+              Reset defaults
+            </button>
           </>
         }
         actions={
@@ -464,6 +525,7 @@ export default function WatermarkPage({ seoKey = 'watermark' }) {
             </button>
           ) : null
         }
+        belowContent={<ToolContentSection content={content} />}
       >
         {!selectedFile ? (
           <UploadZone
@@ -485,10 +547,6 @@ export default function WatermarkPage({ seoKey = 'watermark' }) {
           </div>
         )}
       </StudioWorkspace>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <ToolContentSection content={content} />
-      </div>
     </div>
   );
 }

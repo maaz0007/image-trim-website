@@ -39,6 +39,417 @@ function drawCoverImage(ctx, img, targetW, targetH) {
   ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
 }
 
+function boxBlurAlpha(alphaArr, w, h, radius) {
+  const total = w * h;
+  const horiz = new Float32Array(total);
+  const out = new Float32Array(total);
+
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * w;
+    let sum = 0;
+    let count = 0;
+    for (let x = 0; x <= Math.min(radius, w - 1); x++) {
+      sum += alphaArr[rowOff + x];
+      count++;
+    }
+    for (let x = 0; x < w; x++) {
+      horiz[rowOff + x] = sum / count;
+      const addIdx = x + radius + 1;
+      const remIdx = x - radius;
+      if (addIdx < w) {
+        sum += alphaArr[rowOff + addIdx];
+        count++;
+      }
+      if (remIdx >= 0) {
+        sum -= alphaArr[rowOff + remIdx];
+        count--;
+      }
+    }
+  }
+
+  for (let x = 0; x < w; x++) {
+    let sum = 0;
+    let count = 0;
+    for (let y = 0; y <= Math.min(radius, h - 1); y++) {
+      sum += horiz[y * w + x];
+      count++;
+    }
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = sum / count;
+      const addIdx = y + radius + 1;
+      const remIdx = y - radius;
+      if (addIdx < h) {
+        sum += horiz[addIdx * w + x];
+        count++;
+      }
+      if (remIdx >= 0) {
+        sum -= horiz[remIdx * w + x];
+        count--;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Refine raw AI cutout RGBA to eliminate semi-transparent foreground bleeding
+ * and heal punched-out bright shirt/collar folds over custom background colors.
+ */
+function buildRefinedCutoutCanvas(rawImg, origImg, edgeFirmness = 75) {
+  const w = origImg.width;
+  const h = origImg.height;
+
+  const rawCanvas = document.createElement('canvas');
+  rawCanvas.width = w;
+  rawCanvas.height = h;
+  const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
+  rawCtx.drawImage(rawImg, 0, 0, w, h);
+  const rawImgData = rawCtx.getImageData(0, 0, w, h);
+  const rawData = rawImgData.data;
+
+  const origCanvas = document.createElement('canvas');
+  origCanvas.width = w;
+  origCanvas.height = h;
+  const origCtx = origCanvas.getContext('2d', { willReadFrequently: true });
+  origCtx.drawImage(origImg, 0, 0, w, h);
+  const origData = origCtx.getImageData(0, 0, w, h).data;
+
+  const total = w * h;
+  const alpha0 = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    alpha0[i] = rawData[i * 4 + 3];
+  }
+
+  const blurNear = boxBlurAlpha(alpha0, w, h, 4);
+  const blurWide = boxBlurAlpha(alpha0, w, h, Math.max(10, Math.round(Math.min(w, h) * 0.02)));
+
+  const k = Math.max(0, Math.min(1, edgeFirmness / 100));
+  const edgeLowCut = Math.round(14 + k * 20);
+  const edgeHighCut = 232;
+  const edgeDenom = Math.max(1, edgeHighCut - edgeLowCut);
+
+  const interiorHighCut = Math.round(245 - k * 140);
+  const interiorDenom = Math.max(1, interiorHighCut - edgeLowCut);
+
+  const finalAlpha = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    const a0 = alpha0[i];
+    if (a0 <= 3) {
+      finalAlpha[i] = 0;
+      continue;
+    }
+    const bn = blurNear[i];
+    const bw = blurWide[i];
+    // Preserve smooth natural anti-aliasing on outer silhouette edges; only solidify interior patches
+    const isInterior = bn >= 185 || (a0 >= 24 && bw >= 165);
+    let effective = a0;
+    if (isInterior) {
+      if (a0 >= 32 && bn >= 95) {
+        effective = Math.min(255, Math.max(effective, Math.round(a0 * 0.55 + bn * 0.65)));
+      }
+      if (a0 >= 6 && bw >= 110) {
+        effective = Math.min(255, Math.max(effective, Math.round(a0 * 0.45 + bw * 0.95)));
+      }
+    }
+
+    const activeHigh = isInterior ? interiorHighCut : edgeHighCut;
+    const activeDenom = isInterior ? interiorDenom : edgeDenom;
+    if (effective <= edgeLowCut) {
+      finalAlpha[i] = 0;
+    } else if (effective >= activeHigh) {
+      finalAlpha[i] = 255;
+    } else {
+      const t = (effective - edgeLowCut) / activeDenom;
+      finalAlpha[i] = Math.round(t * t * (3 - 2 * t) * 255);
+    }
+  }
+
+  // Estimate exterior background color from confident top-zone background pixels
+  let bgR = 0;
+  let bgG = 0;
+  let bgB = 0;
+  let bgSamples = 0;
+  const topSampleH = Math.max(1, Math.round(h * 0.25));
+  for (let y = 0; y < topSampleH; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      const idx = y * w + x;
+      if (alpha0[idx] <= 3) {
+        const p = idx * 4;
+        bgR += origData[p];
+        bgG += origData[p + 1];
+        bgB += origData[p + 2];
+        bgSamples++;
+      }
+    }
+  }
+  const hasWallEstimate = bgSamples >= 30;
+  if (hasWallEstimate) {
+    bgR /= bgSamples;
+    bgG /= bgSamples;
+    bgB /= bgSamples;
+  }
+
+  // Enclosed interior hole fill via 4-connected BFS from outer borders
+  if (edgeFirmness >= 25) {
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let qHead = 0;
+    let qTail = 0;
+
+    const pushIfOutside = (idx) => {
+      if (!visited[idx] && finalAlpha[idx] < 128) {
+        visited[idx] = 1;
+        queue[qTail++] = idx;
+      }
+    };
+
+    for (let x = 0; x < w; x++) {
+      pushIfOutside(x);
+      pushIfOutside((h - 1) * w + x);
+    }
+    for (let y = 1; y < h - 1; y++) {
+      pushIfOutside(y * w);
+      pushIfOutside(y * w + (w - 1));
+    }
+
+    while (qHead < qTail) {
+      const cur = queue[qHead++];
+      const cx = cur % w;
+      const cy = (cur - cx) / w;
+      if (cx > 0) pushIfOutside(cur - 1);
+      if (cx < w - 1) pushIfOutside(cur + 1);
+      if (cy > 0) pushIfOutside(cur - w);
+      if (cy < h - 1) pushIfOutside(cur + w);
+    }
+
+    for (let i = 0; i < total; i++) {
+      if (!visited[i] && finalAlpha[i] < 255) {
+        finalAlpha[i] = 255;
+      }
+    }
+  }
+
+  // Collar/fold bay healing (2 passes): fills foreground-bounded V/U notches like bright collars next to the neck
+  if (edgeFirmness >= 40) {
+    const maxSpan = Math.max(24, Math.round(w * (0.08 + k * 0.08)));
+    const narrowBrightSpan = Math.max(18, Math.round(w * 0.065));
+    const leftSolid = new Int32Array(total);
+    const rightSolid = new Int32Array(total);
+    const downSolid = new Int32Array(total);
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < h; y++) {
+        let lastL = -1;
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+          const i = rowOff + x;
+          if (finalAlpha[i] >= 185) lastL = i;
+          leftSolid[i] = lastL;
+        }
+        let lastR = -1;
+        for (let x = w - 1; x >= 0; x--) {
+          const i = rowOff + x;
+          if (finalAlpha[i] >= 185) lastR = i;
+          rightSolid[i] = lastR;
+        }
+      }
+
+      for (let x = 0; x < w; x++) {
+        let lastD = -1;
+        for (let y = h - 1; y >= 0; y--) {
+          const i = y * w + x;
+          if (finalAlpha[i] >= 185) lastD = i;
+          downSolid[i] = lastD;
+        }
+      }
+
+      const toHeal = [];
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+          const i = rowOff + x;
+          if (finalAlpha[i] >= 185) continue;
+
+          const lIdx = leftSolid[i];
+          const rIdx = rightSolid[i];
+          const dIdx = downSolid[i];
+          if (lIdx < 0 || rIdx < 0 || dIdx < 0) continue;
+
+          const lx = lIdx - rowOff;
+          const rx = rIdx - rowOff;
+          const dy = (dIdx - x) / w - y;
+          const distL = x - lx;
+          const distR = rx - x;
+          const span = distL + distR;
+          if (distL > maxSpan || distR > maxSpan || dy > maxSpan || span > maxSpan * 1.25) continue;
+
+          const p = i * 4;
+          const lp = lIdx * 4;
+          const dp = dIdx * 4;
+          const dLeft = Math.hypot(origData[p] - origData[lp], origData[p + 1] - origData[lp + 1], origData[p + 2] - origData[lp + 2]);
+          const dDown = Math.hypot(origData[p] - origData[dp], origData[p + 1] - origData[dp + 1], origData[p + 2] - origData[dp + 2]);
+          const dCloth = Math.min(dLeft, dDown);
+          const dWall = hasWallEstimate
+            ? Math.hypot(origData[p] - bgR, origData[p + 1] - bgG, origData[p + 2] - bgB)
+            : 999;
+          const luma = (origData[p] + origData[p + 1] + origData[p + 2]) / 3;
+
+          if (
+            alpha0[i] >= 4 ||
+            dCloth < dWall * 0.9 ||
+            (span <= narrowBrightSpan && luma >= 155)
+          ) {
+            toHeal.push(i);
+          }
+        }
+      }
+
+      if (toHeal.length === 0) break;
+      for (let idx = 0; idx < toHeal.length; idx++) {
+        finalAlpha[toHeal[idx]] = 255;
+      }
+    }
+  }
+
+  // Gentle 3x3 boundary anti-aliasing so outer head/cap/collar contour never stair-steps
+  const smoothAlpha = new Uint8Array(finalAlpha);
+  for (let y = 1; y < h - 1; y++) {
+    const rowOff = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const i = rowOff + x;
+      const a = finalAlpha[i];
+      if (a === 0) continue;
+
+      const touchesLow =
+        finalAlpha[i - 1] < 90 ||
+        finalAlpha[i + 1] < 90 ||
+        finalAlpha[i - w] < 90 ||
+        finalAlpha[i + w] < 90;
+
+      if (a < 245 || touchesLow) {
+        const g =
+          finalAlpha[i - w - 1] +
+          finalAlpha[i - w] * 2 +
+          finalAlpha[i - w + 1] +
+          finalAlpha[i - 1] * 2 +
+          a * 4 +
+          finalAlpha[i + 1] * 2 +
+          finalAlpha[i + w - 1] +
+          finalAlpha[i + w] * 2 +
+          finalAlpha[i + w + 1];
+        smoothAlpha[i] = Math.min(a, Math.round(g / 16));
+      }
+    }
+  }
+
+  // Track strictly deep interior pixels (>=2px away from background) for clean color decontamination
+  const isDeepInterior = new Uint8Array(total);
+  for (let y = 1; y < h - 1; y++) {
+    const rowOff = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const i = rowOff + x;
+      if (
+        smoothAlpha[i] >= 245 &&
+        smoothAlpha[i - 1] >= 235 &&
+        smoothAlpha[i + 1] >= 235 &&
+        smoothAlpha[i - w] >= 235 &&
+        smoothAlpha[i + w] >= 235
+      ) {
+        isDeepInterior[i] = 1;
+      }
+    }
+  }
+
+  const outData = rawImgData.data;
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = rowOff + x;
+      let fa = smoothAlpha[i];
+      const p = i * 4;
+
+      if (fa === 0) {
+        outData[p] = 0;
+        outData[p + 1] = 0;
+        outData[p + 2] = 0;
+        outData[p + 3] = 0;
+        continue;
+      }
+
+      if (isDeepInterior[i]) {
+        outData[p] = origData[p];
+        outData[p + 1] = origData[p + 1];
+        outData[p + 2] = origData[p + 2];
+        outData[p + 3] = fa;
+        continue;
+      }
+
+      // Outer edge or outermost 1px rim: decontaminate background wall fringe using deep-interior foreground RGB
+      let rSum = 0;
+      let gSum = 0;
+      let bSum = 0;
+      let hits = 0;
+      for (let dy = -3; dy <= 3; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        const nRow = ny * w;
+        for (let dx = -3; dx <= 3; dx++) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= w) continue;
+          const ni = nRow + nx;
+          if (isDeepInterior[ni]) {
+            const np = ni * 4;
+            rSum += origData[np];
+            gSum += origData[np + 1];
+            bSum += origData[np + 2];
+            hits++;
+          }
+        }
+      }
+
+      if (hits > 0) {
+        const inR = rSum / hits;
+        const inG = gSum / hits;
+        const inB = bSum / hits;
+
+        if (fa < 225) {
+          outData[p] = Math.round(inR);
+          outData[p + 1] = Math.round(inG);
+          outData[p + 2] = Math.round(inB);
+        } else {
+          // Outermost solid rim pixel: check if it looks mixed with the wall color
+          const dWall = hasWallEstimate
+            ? Math.hypot(origData[p] - bgR, origData[p + 1] - bgG, origData[p + 2] - bgB)
+            : 999;
+          const dInWall = hasWallEstimate
+            ? Math.hypot(inR - bgR, inG - bgG, inB - bgB)
+            : 0;
+          const dInOrig = Math.hypot(origData[p] - inR, origData[p + 1] - inG, origData[p + 2] - inB);
+
+          if (hasWallEstimate && dWall < dInWall * 0.92 && dInOrig > 24) {
+            outData[p] = Math.round(inR * 0.85 + origData[p] * 0.15);
+            outData[p + 1] = Math.round(inG * 0.85 + origData[p + 1] * 0.15);
+            outData[p + 2] = Math.round(inB * 0.85 + origData[p + 2] * 0.15);
+            fa = Math.round(fa * 0.72);
+          } else {
+            outData[p] = origData[p];
+            outData[p + 1] = origData[p + 1];
+            outData[p + 2] = origData[p + 2];
+          }
+        }
+      } else {
+        outData[p] = origData[p];
+        outData[p + 1] = origData[p + 1];
+        outData[p + 2] = origData[p + 2];
+      }
+      outData[p + 3] = fa;
+    }
+  }
+
+  rawCtx.putImageData(rawImgData, 0, 0);
+  return rawCanvas;
+}
+
 export default function RemoveBg({ seoKey = 'removeBg' }) {
   const { showToast } = useToast();
   const seo = PAGE_SEO[seoKey] || PAGE_SEO.removeBg;
@@ -68,14 +479,18 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
   // Right Side Panel Drawer State
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
 
-  // Manual Touch-Up Brushes
+  // Manual Touch-Up Brushes & Edge Refinement
   const [activeTool, setActiveTool] = useState('view'); // 'view' | 'erase' | 'restore'
   const [brushSize, setBrushSize] = useState(25);
+  const [edgeFirmness, setEdgeFirmness] = useState(75); // 0-100: reduces collar/edge background bleed
+  const [strokeCount, setStrokeCount] = useState(0);
 
   // Canvases & Refs
   const previewCanvasRef = useRef(null);
   const previewContainerRef = useRef(null);
-  const touchUpCanvasRef = useRef(null);
+  const workingCanvasRef = useRef(null);
+  const manualStrokesRef = useRef([]);
+  const activeStrokeRef = useRef(null);
   const bgFileInputRef = useRef(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef(null);
@@ -137,9 +552,9 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
             const p = Math.round((current / total) * 100);
             setProgressPercent(p);
             if (key.includes('fetch')) {
-              setProcessStatus(`Downloading AI Model (${p}%)...`);
+              setProcessStatus(`Downloading AI model for the first time (~1 min). Future uses will be instant from browser cache. (${p}%)`);
             } else if (key.includes('compute') || key.includes('onnx')) {
-              setProcessStatus(`AI Isolating Subject (${p}%)...`);
+              setProcessStatus(`Cutting out subject (${p}%)...`);
             } else {
               setProcessStatus(`Processing (${p}%)...`);
             }
@@ -147,7 +562,7 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
         },
       };
 
-      setProcessStatus('AI Detecting & Segmenting Subject...');
+      setProcessStatus('Downloading AI model for the first time (~1 min). Future uses will be instant from browser cache.');
       const resultBlob = await removeBackground(file, config);
       setCutoutBlob(resultBlob);
 
@@ -159,11 +574,11 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
         imgObj.src = cutoutUrl;
       });
       setCutoutImg(imgObj);
-
-      const tCanvas = document.createElement('canvas');
-      tCanvas.width = imgObj.width;
-      tCanvas.height = imgObj.height;
-      touchUpCanvasRef.current = tCanvas;
+      manualStrokesRef.current = [];
+      setStrokeCount(0);
+      workingCanvasRef.current = loadedImg
+        ? buildRefinedCutoutCanvas(imgObj, loadedImg, edgeFirmness)
+        : null;
 
       setIsProcessing(false);
       setProgressPercent(100);
@@ -194,11 +609,11 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
           imgObj.src = cpuUrl;
         });
         setCutoutImg(imgObj);
-
-        const tCanvas = document.createElement('canvas');
-        tCanvas.width = imgObj.width;
-        tCanvas.height = imgObj.height;
-        touchUpCanvasRef.current = tCanvas;
+        manualStrokesRef.current = [];
+        setStrokeCount(0);
+        workingCanvasRef.current = loadedImg
+          ? buildRefinedCutoutCanvas(imgObj, loadedImg, edgeFirmness)
+          : null;
 
         setIsProcessing(false);
         showToast('Background removed successfully!', 'success');
@@ -223,6 +638,9 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
       setLoadedImg(prep.img);
       setCutoutImg(null);
       setCutoutBlob(null);
+      workingCanvasRef.current = null;
+      manualStrokesRef.current = [];
+      setStrokeCount(0);
       setIsDrawerOpen(true);
 
       await processImageWithAI(prep.file);
@@ -279,15 +697,12 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
       return;
     }
 
+    const cutSource = workingCanvasRef.current || cutoutImg;
     const cutCanvas = document.createElement('canvas');
     cutCanvas.width = dw;
     cutCanvas.height = dh;
     const cCtx = cutCanvas.getContext('2d');
-    cCtx.drawImage(cutoutImg, 0, 0, dw, dh);
-
-    if (touchUpCanvasRef.current) {
-      cCtx.drawImage(touchUpCanvasRef.current, 0, 0, dw, dh);
-    }
+    cCtx.drawImage(cutSource, 0, 0, dw, dh);
 
     if (compareMode) {
       ctx.drawImage(loadedImg, 0, 0, dw, dh);
@@ -371,6 +786,55 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
     };
   };
 
+  const paintStrokeSegmentOnWorkingCanvas = useCallback(
+    (tool, radiusSize, x1, y1, x2, y2) => {
+      if (!workingCanvasRef.current) return;
+      const wCtx = workingCanvasRef.current.getContext('2d');
+      wCtx.save();
+      wCtx.lineCap = 'round';
+      wCtx.lineJoin = 'round';
+      wCtx.lineWidth = radiusSize * 2;
+
+      if (tool === 'erase') {
+        wCtx.globalCompositeOperation = 'destination-out';
+        wCtx.strokeStyle = 'rgba(0,0,0,1)';
+        wCtx.beginPath();
+        wCtx.moveTo(x1, y1);
+        wCtx.lineTo(x2, y2);
+        wCtx.stroke();
+      } else if (tool === 'restore' && loadedImg) {
+        wCtx.globalCompositeOperation = 'source-over';
+        const pat = wCtx.createPattern(loadedImg, 'no-repeat');
+        if (pat) {
+          wCtx.strokeStyle = pat;
+          wCtx.beginPath();
+          wCtx.moveTo(x1, y1);
+          wCtx.lineTo(x2, y2);
+          wCtx.stroke();
+        }
+      }
+      wCtx.restore();
+    },
+    [loadedImg]
+  );
+
+  // Rebuild refined cutout whenever raw cutout, original image, or edgeFirmness changes
+  useEffect(() => {
+    if (!cutoutImg || !loadedImg) {
+      workingCanvasRef.current = null;
+      return;
+    }
+    workingCanvasRef.current = buildRefinedCutoutCanvas(cutoutImg, loadedImg, edgeFirmness);
+    for (const stroke of manualStrokesRef.current) {
+      for (let i = 0; i < stroke.points.length; i++) {
+        const prev = i === 0 ? stroke.points[0] : stroke.points[i - 1];
+        const curr = stroke.points[i];
+        paintStrokeSegmentOnWorkingCanvas(stroke.tool, stroke.size, prev.x, prev.y, curr.x, curr.y);
+      }
+    }
+    renderComposite();
+  }, [cutoutImg, loadedImg, edgeFirmness, paintStrokeSegmentOnWorkingCanvas, renderComposite]);
+
   const handlePointerDown = (e) => {
     const coords = getImageCoords(e);
     if (!coords) return;
@@ -384,7 +848,12 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
     if (activeTool === 'erase' || activeTool === 'restore') {
       isDrawingRef.current = true;
       lastPointRef.current = { x: coords.x, y: coords.y };
-      applyBrushStroke(coords.x, coords.y, coords.x, coords.y);
+      const stroke = { tool: activeTool, size: brushSize, points: [{ x: coords.x, y: coords.y }] };
+      activeStrokeRef.current = stroke;
+      manualStrokesRef.current.push(stroke);
+      setStrokeCount(manualStrokesRef.current.length);
+      paintStrokeSegmentOnWorkingCanvas(activeTool, brushSize, coords.x, coords.y, coords.x, coords.y);
+      renderComposite();
     }
   };
 
@@ -400,7 +869,18 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
 
     if (activeTool === 'erase' || activeTool === 'restore') {
       if (lastPointRef.current) {
-        applyBrushStroke(lastPointRef.current.x, lastPointRef.current.y, coords.x, coords.y);
+        if (activeStrokeRef.current) {
+          activeStrokeRef.current.points.push({ x: coords.x, y: coords.y });
+        }
+        paintStrokeSegmentOnWorkingCanvas(
+          activeTool,
+          brushSize,
+          lastPointRef.current.x,
+          lastPointRef.current.y,
+          coords.x,
+          coords.y
+        );
+        renderComposite();
       }
       lastPointRef.current = { x: coords.x, y: coords.y };
     }
@@ -409,36 +889,21 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
   const handlePointerUp = () => {
     isDrawingRef.current = false;
     lastPointRef.current = null;
+    activeStrokeRef.current = null;
   };
 
-  const applyBrushStroke = (x1, y1, x2, y2) => {
-    if (!touchUpCanvasRef.current) return;
-    const tCtx = touchUpCanvasRef.current.getContext('2d');
-    tCtx.save();
-    tCtx.lineCap = 'round';
-    tCtx.lineJoin = 'round';
-    tCtx.lineWidth = brushSize * 2;
-
-    if (activeTool === 'erase') {
-      tCtx.globalCompositeOperation = 'destination-out';
-      tCtx.strokeStyle = 'rgba(0,0,0,1)';
-      tCtx.beginPath();
-      tCtx.moveTo(x1, y1);
-      tCtx.lineTo(x2, y2);
-      tCtx.stroke();
-    } else if (activeTool === 'restore' && loadedImg) {
-      tCtx.globalCompositeOperation = 'source-over';
-      const pat = tCtx.createPattern(loadedImg, 'no-repeat');
-      if (pat) {
-        tCtx.strokeStyle = pat;
-        tCtx.beginPath();
-        tCtx.moveTo(x1, y1);
-        tCtx.lineTo(x2, y2);
-        tCtx.stroke();
+  const handleUndoStroke = () => {
+    if (manualStrokesRef.current.length === 0 || !cutoutImg || !loadedImg) return;
+    manualStrokesRef.current.pop();
+    setStrokeCount(manualStrokesRef.current.length);
+    workingCanvasRef.current = buildRefinedCutoutCanvas(cutoutImg, loadedImg, edgeFirmness);
+    for (const stroke of manualStrokesRef.current) {
+      for (let i = 0; i < stroke.points.length; i++) {
+        const prev = i === 0 ? stroke.points[0] : stroke.points[i - 1];
+        const curr = stroke.points[i];
+        paintStrokeSegmentOnWorkingCanvas(stroke.tool, stroke.size, prev.x, prev.y, curr.x, curr.y);
       }
     }
-    tCtx.restore();
-
     renderComposite();
   };
 
@@ -454,6 +919,7 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
 
     const w = loadedImg.width;
     const h = loadedImg.height;
+    const cutSource = workingCanvasRef.current || cutoutImg;
 
     const outCanvas = document.createElement('canvas');
     outCanvas.width = w;
@@ -461,14 +927,10 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
     const outCtx = outCanvas.getContext('2d');
 
     if (bgMode !== 'transparent') {
-      drawSelectedBackdrop(outCtx, w, h, cutoutImg);
+      drawSelectedBackdrop(outCtx, w, h, cutSource);
     }
 
-    outCtx.drawImage(cutoutImg, 0, 0, w, h);
-
-    if (touchUpCanvasRef.current) {
-      outCtx.drawImage(touchUpCanvasRef.current, 0, 0, w, h);
-    }
+    outCtx.drawImage(cutSource, 0, 0, w, h);
 
     const isTransparent = bgMode === 'transparent';
     const mime = isTransparent ? 'image/png' : 'image/jpeg';
@@ -492,6 +954,9 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
     setCutoutImg(null);
     setCutoutBlob(null);
     setCustomBgImg(null);
+    workingCanvasRef.current = null;
+    manualStrokesRef.current = [];
+    setStrokeCount(0);
     setErrorMsg('');
     showToast('Image cleared', 'info');
   };
@@ -513,6 +978,7 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
         toolName={seo.toolName}
         toolCategory={seo.toolCategory}
         breadcrumbs={seo.breadcrumbs}
+        howToSteps={content.howToSteps}
         faqList={content.faqs}
       />
 
@@ -523,6 +989,7 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
           h1Prefix: seo.h1Prefix,
           h1Accent: seo.h1Accent,
           subtitle: seo.heroSubtitle,
+          directAnswer: content.directSummary,
         }}
         hasSelection={Boolean(selectedFile)}
         isDrawerOpen={isDrawerOpen}
@@ -706,6 +1173,37 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
                     />
                   </div>
                 )}
+
+                {strokeCount > 0 && (
+                  <div className="mt-2 flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={handleUndoStroke}
+                      className="text-[10px] font-semibold text-[#6d28d9] dark:text-[#c190ff] hover:underline"
+                    >
+                      Undo last brush stroke ({strokeCount})
+                    </button>
+                  </div>
+                )}
+
+                <div className="mt-2.5 pt-2 border-t border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.08)]">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="text-[10px] font-semibold text-[#333333] dark:text-[#d1d2d5]">
+                      Foreground Solidify (Stops BG Bleed)
+                    </span>
+                    <span className="text-[10px] font-bold text-[#6d28d9] dark:text-[#c190ff]">
+                      {edgeFirmness}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={edgeFirmness}
+                    onChange={(e) => setEdgeFirmness(Number(e.target.value))}
+                    className="w-full h-1.5 accent-[#6d28d9] dark:accent-[#c190ff] cursor-pointer"
+                  />
+                </div>
               </div>
             </div>
           ) : (
@@ -740,6 +1238,7 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
             </>
           ) : null
         }
+        belowContent={<ToolContentSection content={content} />}
       >
         {!selectedFile ? (
           <UploadZone
@@ -810,10 +1309,6 @@ export default function RemoveBg({ seoKey = 'removeBg' }) {
           </>
         )}
       </StudioWorkspace>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <ToolContentSection content={content} />
-      </div>
     </div>
   );
 }

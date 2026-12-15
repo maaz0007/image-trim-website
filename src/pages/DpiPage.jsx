@@ -20,6 +20,12 @@ import {
   FileCheck, AlertTriangle, X, PanelRightOpen, PanelRightClose, Info
 } from 'lucide-react';
 
+import {
+  saveToolSettings,
+  loadToolSettings,
+  clearToolSettings,
+} from '../utils/storageUtils';
+
 const DPI_PRESETS = [
   { val: 72, label: '72 DPI', desc: 'Screen & Web' },
   { val: 150, label: '150 DPI', desc: 'Draft Print' },
@@ -32,6 +38,15 @@ export default function DpiPage({ seoKey = 'dpi' }) {
   const { showToast } = useToast();
   const seo = PAGE_SEO[seoKey] || PAGE_SEO.dpi;
   const content = TOOL_CONTENT[seoKey] || TOOL_CONTENT.dpi;
+  const savedDpi = loadToolSettings('dpi', {
+    targetDpi: 300,
+    conversionMethod: 'metadata',
+    contrast: 15,
+    brightness: 0,
+    saturation: 15,
+    scaleFactor: 2,
+  });
+
   const [selectedFile, setSelectedFile] = useState(null);
   const [loadedImg, setLoadedImg] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -41,21 +56,32 @@ export default function DpiPage({ seoKey = 'dpi' }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
 
   // DPI Conversion State
-  const [targetDpi, setTargetDpi] = useState(300);
-  const [customDpiInput, setCustomDpiInput] = useState('300');
+  const [targetDpi, setTargetDpi] = useState(savedDpi.targetDpi);
+  const [customDpiInput, setCustomDpiInput] = useState(String(savedDpi.targetDpi));
   const [exportFormat, setExportFormat] = useState('image/jpeg'); // 'image/jpeg' | 'image/png'
-  const [conversionMethod, setConversionMethod] = useState('metadata'); // 'metadata' | 'resample'
+  const [conversionMethod, setConversionMethod] = useState(savedDpi.conversionMethod); // 'metadata' | 'resample'
 
   // Image DPI Info
   const [detectedDpi, setDetectedDpi] = useState(null);
 
   // Quality Enhancement State
-  const [contrast, setContrast] = useState(15); // -30 - 50
-  const [brightness, setBrightness] = useState(0); // -40 - 40
-  const [saturation, setSaturation] = useState(15); // -40 - 60
+  const [contrast, setContrast] = useState(savedDpi.contrast); // -30 - 50
+  const [brightness, setBrightness] = useState(savedDpi.brightness); // -40 - 40
+  const [saturation, setSaturation] = useState(savedDpi.saturation); // -40 - 60
 
   // Super Resolution State
-  const [scaleFactor, setScaleFactor] = useState(2); // 2x | 3x | 4x
+  const [scaleFactor, setScaleFactor] = useState(savedDpi.scaleFactor); // 2x | 3x | 4x
+
+  useEffect(() => {
+    saveToolSettings('dpi', {
+      targetDpi,
+      conversionMethod,
+      contrast,
+      brightness,
+      saturation,
+      scaleFactor,
+    });
+  }, [targetDpi, conversionMethod, contrast, brightness, saturation, scaleFactor]);
 
   // Comparison Split Slider
   const [compareSplit, setCompareSplit] = useState(50);
@@ -322,10 +348,10 @@ export default function DpiPage({ seoKey = 'dpi' }) {
   const tabIcon = activeTab === 'convert'
     ? <Printer className="w-4 h-4" />
     : activeTab === 'check'
-    ? <Activity className="w-4 h-4" />
-    : activeTab === 'quality'
-    ? <Sparkles className="w-4 h-4" />
-    : <ZoomIn className="w-4 h-4" />;
+      ? <Activity className="w-4 h-4" />
+      : activeTab === 'quality'
+        ? <Sparkles className="w-4 h-4" />
+        : <ZoomIn className="w-4 h-4" />;
 
   const dpiWarning =
     activeTab === 'convert' && conversionMethod === 'metadata' && selectedFile && !isNativeFormatMatch
@@ -342,7 +368,7 @@ export default function DpiPage({ seoKey = 'dpi' }) {
   const rightPanelContent = (
     <aside
       aria-label="DPI & Quality Tools Side Panel"
-      className="w-full lg:w-[340px] xl:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.12)] bg-[#f8f8fa] dark:bg-[#0b0d0a] p-3.5 sm:p-4 flex flex-col gap-3 transition-all duration-200"
+      className="w-full shrink-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[5.75rem] lg:self-start lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f8fa] dark:bg-[#0b0d0a] shadow-sm p-3.5 sm:p-4 flex flex-col gap-3 transition-all duration-200"
     >
       {/* File Info Header Bar (when loaded) */}
       {selectedFile && (
@@ -385,11 +411,10 @@ export default function DpiPage({ seoKey = 'dpi' }) {
                 key={m.id}
                 type="button"
                 onClick={() => setActiveTab(m.id)}
-                className={`px-2.5 py-2 rounded-md border text-[11px] font-semibold transition-all flex items-center gap-1.5 text-left focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff] outline-none ${
-                  isActive
+                className={`px-2.5 py-2 rounded-md border text-[11px] font-semibold transition-all flex items-center gap-1.5 text-left focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff] outline-none ${isActive
                     ? 'border-[#6d28d9] dark:border-[#c190ff] bg-[#c190ff] text-[#181e15] font-bold shadow-xs'
                     : 'border-[rgba(24,30,21,0.14)] dark:border-[rgba(255,255,255,0.16)] bg-[#f8f8fa] dark:bg-[#181c16] text-[#181e15] dark:text-[#ffffff] hover:border-[#6d28d9] dark:hover:border-[#c190ff]'
-                }`}
+                  }`}
               >
                 <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#181e15]' : 'text-[#6d28d9] dark:text-[#c190ff]'}`} />
                 <span className="truncate">{m.label}</span>
@@ -412,11 +437,10 @@ export default function DpiPage({ seoKey = 'dpi' }) {
                   key={p.val}
                   type="button"
                   onClick={() => handleSelectDpi(p.val)}
-                  className={`p-2 rounded-md border text-left transition-all ${
-                    targetDpi === p.val
+                  className={`p-2 rounded-md border text-left transition-all ${targetDpi === p.val
                       ? 'border-[#6d28d9] dark:border-[#c190ff] bg-[#c190ff] text-[#181e15] shadow-xs'
                       : 'border-[rgba(24,30,21,0.14)] dark:border-[rgba(255,255,255,0.16)] bg-[#f8f8fa] dark:bg-[#181c16] text-[#181e15] dark:text-[#ffffff] hover:border-[#6d28d9] dark:hover:border-[#c190ff]'
-                  }`}
+                    }`}
                 >
                   <div className="text-[11px] font-bold leading-tight">{p.label}</div>
                   <div className={`text-[9px] truncate mt-0.5 ${targetDpi === p.val ? 'text-[#181e15]/80' : 'text-[#333333] dark:text-[#d1d2d5]'}`}>{p.desc}</div>
@@ -473,8 +497,8 @@ export default function DpiPage({ seoKey = 'dpi' }) {
                 {!selectedFile || isTrueMetadataOnly
                   ? 'Lossless mode writes DPI headers directly without re-encoding image streams.'
                   : conversionMethod === 'resample'
-                  ? 'Resampling re-encodes and scales pixel dimensions.'
-                  : 'Format conversion re-encodes canvas pixels before embedding DPI metadata.'}
+                    ? 'Resampling re-encodes and scales pixel dimensions.'
+                    : 'Format conversion re-encodes canvas pixels before embedding DPI metadata.'}
               </p>
             </div>
           </div>
@@ -519,11 +543,10 @@ export default function DpiPage({ seoKey = 'dpi' }) {
               <button
                 type="button"
                 onClick={() => setShowSplit(!showSplit)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${
-                  showSplit
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${showSplit
                     ? 'bg-[#181e15] text-[#ffffff] border-[#181e15] dark:bg-[#ffffff] dark:text-[#181e15]'
                     : 'bg-[#f8f8fa] dark:bg-[#181c16] border-[rgba(24,30,21,0.15)] dark:border-[rgba(255,255,255,0.18)] text-[#181e15] dark:text-[#ffffff]'
-                }`}
+                  }`}
               >
                 <Eye className="w-3 h-3" />
                 <span>{showSplit ? 'Hide Split' : 'Split Compare'}</span>
@@ -593,11 +616,10 @@ export default function DpiPage({ seoKey = 'dpi' }) {
                   key={scale}
                   type="button"
                   onClick={() => setScaleFactor(scale)}
-                  className={`w-full p-2.5 rounded-md border text-left transition-all flex items-center justify-between ${
-                    scaleFactor === scale
+                  className={`w-full p-2.5 rounded-md border text-left transition-all flex items-center justify-between ${scaleFactor === scale
                       ? 'border-[#6d28d9] dark:border-[#c190ff] bg-[#c190ff] text-[#181e15] shadow-xs'
                       : 'border-[rgba(24,30,21,0.14)] dark:border-[rgba(255,255,255,0.16)] bg-[#f8f8fa] dark:bg-[#181c16] text-[#181e15] dark:text-[#ffffff] hover:border-[#6d28d9] dark:hover:border-[#c190ff]'
-                  }`}
+                    }`}
                 >
                   <div>
                     <div className="text-xs font-black">{scale}× Super Res</div>
@@ -631,217 +653,222 @@ export default function DpiPage({ seoKey = 'dpi' }) {
         toolName={seo.toolName}
         toolCategory={seo.toolCategory}
         breadcrumbs={seo.breadcrumbs}
+        howToSteps={content.howToSteps}
         faqList={content.faqs}
       />
 
-      {/* Full-Width Split Edge Workspace (Left-aligned compact Hero + Left Upload/Canvas Stage, Flush Right-Edge Side Panel) */}
+      {/* Full-Width Split Edge Workspace (Left Card + Educational Guide + Sticky Right-Edge Side Panel) */}
       <div className="w-full px-2.5 sm:px-5 lg:px-6">
-        <div className="rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310] shadow-sm overflow-hidden">
-          <div className="flex flex-col lg:flex-row items-stretch relative">
+        <div
+          className={`grid grid-cols-1 gap-3 sm:gap-4 items-start relative ${isDrawerOpen
+              ? 'lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]'
+              : ''
+            }`}
+        >
 
-            {/* LEFT SIDE: Compact Left-Aligned Header + Upload/Render Canvas Preview & Bottom Action Row */}
-            <div className="flex-1 min-w-0 p-3 sm:p-5 flex flex-col justify-between">
-              <div>
-                {/* Compact Left-Aligned Hero Header + Drawer Toggle */}
-                <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3 pb-3 mb-3 sm:pb-3.5 sm:mb-3.5 border-b border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.08)]">
-                  <div className="text-left max-w-2xl">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#e3f2fd] text-[#1976d2] dark:bg-[#1565c0]/30 dark:text-[#90caf9] border border-[#90caf9]/50 mb-1.5">
-                      <Sparkles className="w-3 h-3 text-[#6d28d9] dark:text-[#c190ff]" /> Print &amp; Resolution Suite
-                    </div>
-                    <h1 className="font-primary text-xl sm:text-2xl lg:text-[26px] font-semibold tracking-tight text-[#181e15] dark:text-[#ffffff] leading-tight">
-                      {seo.h1Prefix} <span className="text-[#6d28d9] dark:text-[#c190ff]">{seo.h1Accent}</span>
-                    </h1>
-                    <p className="text-xs text-[#333333] dark:text-[#d1d2d5] mt-1 leading-snug">
-                      {seo.heroSubtitle}
-                    </p>
+          {/* LEFT SIDE CARD: Compact Left-Aligned Header + Upload/Render Canvas Preview & Bottom Action Row */}
+          <div className="min-w-0 lg:col-start-1 lg:row-start-1 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310] shadow-sm p-3 sm:p-5 flex flex-col justify-start gap-2.5">
+            <div>
+              {/* Compact Left-Aligned Hero Header + Drawer Toggle */}
+              <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3 pb-3 mb-3 sm:pb-3.5 sm:mb-3.5 border-b border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.08)]">
+                <div className="text-left max-w-2xl">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#e3f2fd] text-[#1976d2] dark:bg-[#1565c0]/30 dark:text-[#90caf9] border border-[#90caf9]/50 mb-1.5">
+                    <Sparkles className="w-3 h-3 text-[#6d28d9] dark:text-[#c190ff]" /> Print &amp; Resolution Suite
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsDrawerOpen((prev) => !prev)}
-                    aria-expanded={isDrawerOpen}
-                    aria-label={isDrawerOpen ? 'Close DPI tools side panel' : 'Open DPI tools side panel'}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-[rgba(24,30,21,0.15)] dark:border-[rgba(255,255,255,0.18)] bg-[#f5f5f7] dark:bg-[#181c16] text-[#181e15] dark:text-[#ffffff] hover:border-[#6d28d9] dark:hover:border-[#c190ff] transition-colors shrink-0"
-                  >
-                    {isDrawerOpen ? (
-                      <>
-                        <PanelRightClose className="w-3.5 h-3.5 text-[#6d28d9] dark:text-[#c190ff]" />
-                        <span>Hide Panel</span>
-                      </>
-                    ) : (
-                      <>
-                        <PanelRightOpen className="w-3.5 h-3.5 text-[#6d28d9] dark:text-[#c190ff]" />
-                        <span>DPI &amp; Tools Panel</span>
-                      </>
-                    )}
-                  </button>
+                  <h1 className="font-primary text-xl sm:text-2xl lg:text-[26px] font-semibold tracking-tight text-[#181e15] dark:text-[#ffffff] leading-tight">
+                    {seo.h1Prefix} <span className="text-[#6d28d9] dark:text-[#c190ff]">{seo.h1Accent}</span>
+                  </h1>
+                  <p className="text-xs text-[#333333] dark:text-[#d1d2d5] mt-1 leading-snug">
+                    {seo.heroSubtitle}
+                  </p>
                 </div>
 
-                {/* Error & Warning Notices */}
-                {errorMsg && (
-                  <div role="alert" className="mb-3 p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs font-semibold text-red-700 dark:text-red-300 flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>{errorMsg}</span>
-                  </div>
-                )}
-
-                {dpiWarning && (
-                  <div role="status" className="mb-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-center gap-2">
-                    <Info className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                    <span>{dpiWarning}</span>
-                  </div>
-                )}
-
-                {!selectedFile ? (
-                  <UploadZone
-                    compact
-                    enablePaste={false}
-                    onFilesSelected={handleFilesSelected}
-                    title="Drop image to convert DPI or enhance quality"
-                    subtitle="Supports JPG, JPEG, PNG, WEBP, AVIF, HEIC with embedded DPI inspection"
-                  />
-                ) : (
-                  <>
-                    {/* Compact Stage Title */}
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#333333] dark:text-[#d1d2d5]">
-                        {activeTab === 'quality' && showSplit
-                          ? 'Split View: Drag center line to inspect quality difference'
-                          : 'Interactive Render Preview'}
-                      </span>
-                    </div>
-
-                    {/* Live Canvas Preview Compact for Laptop & Mobile Screen */}
-                    <div
-                      ref={previewContainerRef}
-                      onMouseMove={handlePointerMove}
-                      onTouchMove={handlePointerMove}
-                      className="mb-3.5 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.12)] bg-[#fafafa] dark:bg-[#0b0d0a] p-2.5 sm:p-3 text-center overflow-hidden flex items-center justify-center min-h-[180px] sm:min-h-[220px]"
-                    >
-                      <canvas
-                        ref={canvasRef}
-                        className={`max-h-[260px] sm:max-h-[300px] xl:max-h-[360px] max-w-full mx-auto rounded-md object-contain border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] shadow-sm bg-white dark:bg-[#111310] ${
-                          showSplit && activeTab === 'quality' ? 'cursor-ew-resize touch-none' : 'cursor-default'
-                        }`}
-                      />
-                    </div>
-
-                    {/* Compact Physical Print Dimensions Card (Convert DPI Mode) */}
-                    {activeTab === 'convert' && printDims && (
-                      <div className="mb-3.5 p-3 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f8fa] dark:bg-[#0b0d0a]">
-                        <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#333333] dark:text-[#d1d2d5] flex items-center gap-1.5">
-                            <Printer className="w-3.5 h-3.5 text-[#6d28d9] dark:text-[#c190ff]" /> Physical Print Size @ {targetDpi} DPI
-                          </span>
-                          <span className={`text-[11px] font-bold ${printDims.qualityColor}`}>
-                            {printDims.qualityGrade}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                          <div className="p-2 rounded-md bg-white dark:bg-[#181c16] border border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
-                            <div className="text-[10px] text-[#333333] dark:text-[#d1d2d5]">Width (in)</div>
-                            <div className="text-sm font-extrabold text-[#181e15] dark:text-[#ffffff]">{printDims.widthInches}&quot;</div>
-                          </div>
-                          <div className="p-2 rounded-md bg-white dark:bg-[#181c16] border border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
-                            <div className="text-[10px] text-[#333333] dark:text-[#d1d2d5]">Height (in)</div>
-                            <div className="text-sm font-extrabold text-[#181e15] dark:text-[#ffffff]">{printDims.heightInches}&quot;</div>
-                          </div>
-                          <div className="p-2 rounded-md bg-white dark:bg-[#181c16] border border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
-                            <div className="text-[10px] text-[#333333] dark:text-[#d1d2d5]">Width (cm)</div>
-                            <div className="text-sm font-extrabold text-[#181e15] dark:text-[#ffffff]">{printDims.widthCm} cm</div>
-                          </div>
-                          <div className="p-2 rounded-md bg-white dark:bg-[#181c16] border border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
-                            <div className="text-[10px] text-[#333333] dark:text-[#d1d2d5]">Height (cm)</div>
-                            <div className="text-sm font-extrabold text-[#181e15] dark:text-[#ffffff]">{printDims.heightCm} cm</div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Compact Check Image DPI Inspection Report */}
-                    {activeTab === 'check' && (
-                      <div className="mb-3.5 p-3 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f8fa] dark:bg-[#0b0d0a]">
-                        <h4 className="text-xs font-semibold text-[#181e15] dark:text-[#ffffff] flex items-center gap-1.5 mb-2">
-                          <FileCheck className="w-3.5 h-3.5 text-[#6d28d9] dark:text-[#c190ff]" /> Metadata &amp; DPI Inspection Report
-                        </h4>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-2">
-                          <div className="p-2.5 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
-                            <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Horizontal (X)</span>
-                            <span className="text-sm font-extrabold text-[#6d28d9] dark:text-[#c190ff]">
-                              {detectedDpi?.hasMetadata ? `${detectedDpi.dpiX} DPI` : 'Unspecified (72 DPI)'}
-                            </span>
-                          </div>
-                          <div className="p-2.5 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
-                            <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Vertical (Y)</span>
-                            <span className="text-sm font-extrabold text-[#6d28d9] dark:text-[#c190ff]">
-                              {detectedDpi?.hasMetadata ? `${detectedDpi.dpiY} DPI` : 'Unspecified (72 DPI)'}
-                            </span>
-                          </div>
-                          <div className="p-2.5 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
-                            <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Source Tag</span>
-                            <span className="text-[11px] font-bold text-[#181e15] dark:text-[#ffffff] block truncate mt-0.5" title={detectedDpi?.source}>
-                              {detectedDpi?.source}
-                            </span>
-                          </div>
-                        </div>
-
-                        {detectedPrintDims && (
-                          <p className="text-[11px] text-[#333333] dark:text-[#d1d2d5]">
-                            <strong className={detectedPrintDims.qualityColor}>{detectedPrintDims.qualityGrade}</strong>: Maps to {detectedPrintDims.widthInches}&quot; × {detectedPrintDims.heightInches}&quot; ({detectedPrintDims.widthCm} × {detectedPrintDims.heightCm} cm). {detectedPrintDims.description}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setIsDrawerOpen((prev) => !prev)}
+                  aria-expanded={isDrawerOpen}
+                  aria-label={isDrawerOpen ? 'Close DPI tools side panel' : 'Open DPI tools side panel'}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-[rgba(24,30,21,0.15)] dark:border-[rgba(255,255,255,0.18)] bg-[#f5f5f7] dark:bg-[#181c16] text-[#181e15] dark:text-[#ffffff] hover:border-[#6d28d9] dark:hover:border-[#c190ff] transition-colors shrink-0"
+                >
+                  {isDrawerOpen ? (
+                    <>
+                      <PanelRightClose className="w-3.5 h-3.5 text-[#6d28d9] dark:text-[#c190ff]" />
+                      <span>Hide Panel</span>
+                    </>
+                  ) : (
+                    <>
+                      <PanelRightOpen className="w-3.5 h-3.5 text-[#6d28d9] dark:text-[#c190ff]" />
+                      <span>DPI &amp; Tools Panel</span>
+                    </>
+                  )}
+                </button>
               </div>
 
-              {/* Action Row (Bottom Left when file loaded) */}
-              {selectedFile && (
-                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTargetDpi(300);
-                      setCustomDpiInput('300');
-                      setContrast(15);
-                      setBrightness(0);
-                      setSaturation(15);
-                      setScaleFactor(2);
-                      showToast('Reset to default presets', 'info');
-                    }}
-                    className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-md border border-[rgba(24,30,21,0.16)] dark:border-[rgba(255,255,255,0.2)] bg-[#ffffff] dark:bg-[#181c16] text-xs font-bold text-[#181e15] dark:text-[#ffffff] hover:bg-[rgba(24,30,21,0.04)] dark:hover:bg-[rgba(255,255,255,0.06)] transition-all flex items-center gap-1.5"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" /> Reset Settings
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleDownload}
-                    className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#c190ff] hover:bg-[#b178ff] active:bg-[#a160ff] text-[#181e15] font-bold text-xs sm:text-sm shadow-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
-                  >
-                    <Download className="w-4 h-4" />
-                    {activeTab === 'super'
-                      ? `Download ${scaleFactor}× Super-Res (${loadedImg?.width * scaleFactor} × ${loadedImg?.height * scaleFactor}px @ 300 DPI)`
-                      : activeTab === 'quality'
-                      ? `Download Enhanced Image (${targetDpi} DPI)`
-                      : `Download Image with ${targetDpi} DPI (${printDims?.widthInches}" × ${printDims?.heightInches}")`}
-                  </button>
+              {/* Error & Warning Notices */}
+              {errorMsg && (
+                <div role="alert" className="mb-3 p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs font-semibold text-red-700 dark:text-red-300 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{errorMsg}</span>
                 </div>
+              )}
+
+              {dpiWarning && (
+                <div role="status" className="mb-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                  <Info className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>{dpiWarning}</span>
+                </div>
+              )}
+
+              {!selectedFile ? (
+                <UploadZone
+                  compact
+                  enablePaste={false}
+                  onFilesSelected={handleFilesSelected}
+                  title="Drop image to convert DPI or enhance quality"
+                  subtitle="Supports JPG, JPEG, PNG, WEBP, AVIF, HEIC with embedded DPI inspection"
+                />
+              ) : (
+                <>
+                  {/* Compact Stage Title */}
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#333333] dark:text-[#d1d2d5]">
+                      {activeTab === 'quality' && showSplit
+                        ? 'Split View: Drag center line to inspect quality difference'
+                        : 'Interactive Render Preview'}
+                    </span>
+                  </div>
+
+                  {/* Live Canvas Preview Compact for Laptop & Mobile Screen */}
+                  <div
+                    ref={previewContainerRef}
+                    onMouseMove={handlePointerMove}
+                    onTouchMove={handlePointerMove}
+                    className="mb-3.5 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.12)] bg-[#fafafa] dark:bg-[#0b0d0a] p-2.5 sm:p-3 text-center overflow-hidden flex items-center justify-center min-h-[180px] sm:min-h-[220px]"
+                  >
+                    <canvas
+                      ref={canvasRef}
+                      className={`max-h-[260px] sm:max-h-[300px] xl:max-h-[360px] max-w-full mx-auto rounded-md object-contain border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] shadow-sm bg-white dark:bg-[#111310] ${showSplit && activeTab === 'quality' ? 'cursor-ew-resize touch-none' : 'cursor-default'
+                        }`}
+                    />
+                  </div>
+
+                  {/* Compact Physical Print Dimensions Card (Convert DPI Mode) */}
+                  {activeTab === 'convert' && printDims && (
+                    <div className="mb-3.5 p-3 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f8fa] dark:bg-[#0b0d0a]">
+                      <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#333333] dark:text-[#d1d2d5] flex items-center gap-1.5">
+                          <Printer className="w-3.5 h-3.5 text-[#6d28d9] dark:text-[#c190ff]" /> Physical Print Size @ {targetDpi} DPI
+                        </span>
+                        <span className={`text-[11px] font-bold ${printDims.qualityColor}`}>
+                          {printDims.qualityGrade}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                        <div className="p-2 rounded-md bg-white dark:bg-[#181c16] border border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
+                          <div className="text-[10px] text-[#333333] dark:text-[#d1d2d5]">Width (in)</div>
+                          <div className="text-sm font-extrabold text-[#181e15] dark:text-[#ffffff]">{printDims.widthInches}&quot;</div>
+                        </div>
+                        <div className="p-2 rounded-md bg-white dark:bg-[#181c16] border border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
+                          <div className="text-[10px] text-[#333333] dark:text-[#d1d2d5]">Height (in)</div>
+                          <div className="text-sm font-extrabold text-[#181e15] dark:text-[#ffffff]">{printDims.heightInches}&quot;</div>
+                        </div>
+                        <div className="p-2 rounded-md bg-white dark:bg-[#181c16] border border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
+                          <div className="text-[10px] text-[#333333] dark:text-[#d1d2d5]">Width (cm)</div>
+                          <div className="text-sm font-extrabold text-[#181e15] dark:text-[#ffffff]">{printDims.widthCm} cm</div>
+                        </div>
+                        <div className="p-2 rounded-md bg-white dark:bg-[#181c16] border border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
+                          <div className="text-[10px] text-[#333333] dark:text-[#d1d2d5]">Height (cm)</div>
+                          <div className="text-sm font-extrabold text-[#181e15] dark:text-[#ffffff]">{printDims.heightCm} cm</div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Compact Check Image DPI Inspection Report */}
+                  {activeTab === 'check' && (
+                    <div className="mb-3.5 p-3 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f8fa] dark:bg-[#0b0d0a]">
+                      <h4 className="text-xs font-semibold text-[#181e15] dark:text-[#ffffff] flex items-center gap-1.5 mb-2">
+                        <FileCheck className="w-3.5 h-3.5 text-[#6d28d9] dark:text-[#c190ff]" /> Metadata &amp; DPI Inspection Report
+                      </h4>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-2">
+                        <div className="p-2.5 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
+                          <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Horizontal (X)</span>
+                          <span className="text-sm font-extrabold text-[#6d28d9] dark:text-[#c190ff]">
+                            {detectedDpi?.hasMetadata ? `${detectedDpi.dpiX} DPI` : 'Unspecified (72 DPI)'}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
+                          <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Vertical (Y)</span>
+                          <span className="text-sm font-extrabold text-[#6d28d9] dark:text-[#c190ff]">
+                            {detectedDpi?.hasMetadata ? `${detectedDpi.dpiY} DPI` : 'Unspecified (72 DPI)'}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
+                          <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Source Tag</span>
+                          <span className="text-[11px] font-bold text-[#181e15] dark:text-[#ffffff] block truncate mt-0.5" title={detectedDpi?.source}>
+                            {detectedDpi?.source}
+                          </span>
+                        </div>
+                      </div>
+
+                      {detectedPrintDims && (
+                        <p className="text-[11px] text-[#333333] dark:text-[#d1d2d5]">
+                          <strong className={detectedPrintDims.qualityColor}>{detectedPrintDims.qualityGrade}</strong>: Maps to {detectedPrintDims.widthInches}&quot; × {detectedPrintDims.heightInches}&quot; ({detectedPrintDims.widthCm} × {detectedPrintDims.heightCm} cm). {detectedPrintDims.description}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
-            {/* RIGHT SIDE PANEL: Compact Mode Switcher & Controls Flush to Right Screen Edge */}
-            {isDrawerOpen && rightPanelContent}
+            {/* Action Row (Bottom Left when file loaded) */}
+            {selectedFile && (
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetDpi(300);
+                    setCustomDpiInput('300');
+                    setConversionMethod('metadata');
+                    setContrast(15);
+                    setBrightness(0);
+                    setSaturation(15);
+                    setScaleFactor(2);
+                    clearToolSettings('dpi');
+                    showToast('Reset to default presets', 'info');
+                  }}
+                  className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-md border border-[rgba(24,30,21,0.16)] dark:border-[rgba(255,255,255,0.2)] bg-[#ffffff] dark:bg-[#181c16] text-xs font-bold text-[#181e15] dark:text-[#ffffff] hover:bg-[rgba(24,30,21,0.04)] dark:hover:bg-[rgba(255,255,255,0.06)] transition-all flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Reset Settings
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="w-full sm:w-auto flex-1 flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#c190ff] hover:bg-[#b178ff] active:bg-[#a160ff] text-[#181e15] font-bold text-xs sm:text-sm shadow-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
+                >
+                  <Download className="w-4 h-4" />
+                  {activeTab === 'super'
+                    ? `Download ${scaleFactor}× Super-Res (${loadedImg?.width * scaleFactor} × ${loadedImg?.height * scaleFactor}px @ 300 DPI)`
+                    : activeTab === 'quality'
+                      ? `Download Enhanced Image (${targetDpi} DPI)`
+                      : `Download Image with ${targetDpi} DPI (${printDims?.widthInches}" × ${printDims?.heightInches}")`}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT SIDE PANEL: Compact Mode Switcher & Controls Flush to Right Screen Edge */}
+          {isDrawerOpen && rightPanelContent}
+
+          {/* Educational Content Section inside Left Scrollable Column */}
+          <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+            <ToolContentSection content={content} />
           </div>
         </div>
-      </div>
-
-      {/* Educational Content Section below workspace */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <ToolContentSection content={content} />
       </div>
     </div>
   );

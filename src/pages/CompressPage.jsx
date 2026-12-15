@@ -19,15 +19,16 @@ import {
   celebrateOncePerSession,
 } from '../utils/imageUtils';
 import { useToast } from '../context/ToastContext';
-import { Archive, Download, ArrowDownRight } from 'lucide-react';
+import { loadToolSettings, saveToolSettings, clearToolSettings } from '../utils/storageUtils';
+import { Archive, Download, ArrowDownRight, RotateCcw } from 'lucide-react';
 
 const COMPRESS_PRESETS = [
+  { label: '20 KB', targetKB: 20 },
   { label: '50 KB', targetKB: 50 },
   { label: '100 KB', targetKB: 100 },
   { label: '200 KB', targetKB: 200 },
   { label: '500 KB', targetKB: 500 },
   { label: '1 MB', targetKB: 1024 },
-  { label: '2 MB', targetKB: 2048 },
 ];
 
 async function compressSingleImage(img, mode, targetKB, quality, format) {
@@ -68,32 +69,73 @@ async function compressSingleImage(img, mode, targetKB, quality, format) {
   };
 }
 
-export default function CompressPage({ seoKey = 'compress', initialTargetKB = 100 }) {
+export default function CompressPage({
+  seoKey = 'compress',
+  initialTargetKB = 100,
+  locale = 'en',
+}) {
+  const isHindi = locale === 'hi';
   const { showToast } = useToast();
   const seo = PAGE_SEO[seoKey] || PAGE_SEO.compress;
   const content = TOOL_CONTENT[seoKey] || TOOL_CONTENT.compress;
+
+  const defaultSettings = {
+    mode: 'target',
+    targetKB: initialTargetKB,
+    customValue: initialTargetKB,
+    customUnit: 'kb',
+    quality: 80,
+    format: 'image/jpeg',
+  };
+  const savedSettings = loadToolSettings(seoKey, defaultSettings);
 
   const [items, setItems] = useState([]);
   const [batchResults, setBatchResults] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const [mode, setMode] = useState('target');
-  const [targetKB, setTargetKB] = useState(initialTargetKB);
-  const [customValue, setCustomValue] = useState(initialTargetKB);
-  const [customUnit, setCustomUnit] = useState('kb');
-  const [quality, setQuality] = useState(80);
-  const [format, setFormat] = useState('image/jpeg');
+  const [mode, setMode] = useState(savedSettings.mode);
+  const [targetKB, setTargetKB] = useState(savedSettings.targetKB);
+  const [customValue, setCustomValue] = useState(savedSettings.customValue);
+  const [customUnit, setCustomUnit] = useState(savedSettings.customUnit);
+  const [quality, setQuality] = useState(savedSettings.quality);
+  const [format, setFormat] = useState(savedSettings.format);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [isCompressing, setIsCompressing] = useState(false);
 
   const jobCounter = useRef(0);
 
   useEffect(() => {
+    const routeDefaults = {
+      mode: 'target',
+      targetKB: initialTargetKB,
+      customValue: initialTargetKB,
+      customUnit: 'kb',
+      quality: 80,
+      format: 'image/jpeg',
+    };
+    const loaded = loadToolSettings(seoKey, routeDefaults);
+    setMode(loaded.mode);
+    setTargetKB(loaded.targetKB);
+    setCustomValue(loaded.customValue);
+    setCustomUnit(loaded.customUnit);
+    setQuality(loaded.quality);
+    setFormat(loaded.format);
+  }, [initialTargetKB, seoKey]);
+
+  useEffect(() => {
+    saveToolSettings(seoKey, { mode, targetKB, customValue, customUnit, quality, format });
+  }, [seoKey, mode, targetKB, customValue, customUnit, quality, format]);
+
+  const handleResetDefaults = () => {
+    clearToolSettings(seoKey);
     setMode('target');
     setTargetKB(initialTargetKB);
     setCustomValue(initialTargetKB);
     setCustomUnit('kb');
-  }, [initialTargetKB, seoKey]);
+    setQuality(80);
+    setFormat('image/jpeg');
+    showToast(isHindi ? 'सेटिंग्स डिफ़ॉल्ट पर रीसेट की गईं' : 'Settings reset to defaults', 'info');
+  };
 
   const handleFilesSelected = useCallback(async (files) => {
     if (!files || !files.length) return;
@@ -210,8 +252,14 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
     showToast(`Target set to ${val} ${customUnit.toUpperCase()}`, 'info');
   };
 
-  const handleDownloadSingle = (item, result) => {
+  const handleDownloadSingle = (item, result, forceCompressed = false) => {
     if (!result?.blob) return;
+    if (!forceCompressed && result.size >= item.file.size) {
+      downloadBlob(item.file, item.file.name);
+      celebrateOncePerSession();
+      showToast(`Downloaded smaller original file (${fmtBytes(item.file.size)})!`, 'success');
+      return;
+    }
     const baseName = item.file.name.replace(/\.[^.]+$/, '') || 'compressed';
     const ext = getExt(format);
     downloadBlob(result.blob, `${baseName}_compressed.${ext}`);
@@ -237,14 +285,29 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
         ext
       );
 
+      let keptOriginals = 0;
       validPairs.forEach((pair, idx) => {
-        zip.file(resolvedNames[idx], pair.res.blob);
+        if (pair.res.size >= pair.item.file.size) {
+          keptOriginals++;
+          const origExt = pair.item.file.name.includes('.')
+            ? pair.item.file.name.split('.').pop().toLowerCase()
+            : ext;
+          const base = resolvedNames[idx].replace(/\.[^.]+$/, '');
+          zip.file(`${base}.${origExt}`, pair.item.file);
+        } else {
+          zip.file(resolvedNames[idx], pair.res.blob);
+        }
       });
 
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       downloadBlob(zipBlob, 'imagetrim_compressed_batch.zip');
       celebrateOncePerSession();
-      if (renamedNotices.length > 0) {
+      if (keptOriginals > 0) {
+        showToast(
+          `Downloaded ZIP! Kept original smaller file for ${keptOriginals} already-optimized image(s).`,
+          'info'
+        );
+      } else if (renamedNotices.length > 0) {
         showToast(
           `Downloaded ZIP! ${renamedNotices.length} duplicate filename(s) were automatically kept distinct.`,
           'info'
@@ -276,6 +339,22 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
     ? Math.round((savedBytes / totalOrigBytes) * 100)
     : 0;
 
+  const singleIsLargerOrEqual = Boolean(
+    !isBatch && primaryItem && primaryResult?.size && primaryResult.size >= primaryItem.file.size
+  );
+  const anyBatchLargerOrEqual = Boolean(
+    isBatch &&
+      items.some((it) => {
+        const res = batchResults.find((r) => r.id === it.id);
+        return res?.size && res.size >= it.file.size;
+      })
+  );
+
+  const alreadyOptimizedWarning =
+    singleIsLargerOrEqual || anyBatchLargerOrEqual
+      ? 'This file is already optimized. Compressing it further does not reduce its size.'
+      : '';
+
   const hasAnyTransparency = items.some((it) => it.hasAlpha || it.file.type === 'image/png');
   const transparencyWarning =
     hasAnyTransparency && format === 'image/jpeg'
@@ -289,7 +368,9 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
       ? `Lossless PNG could not shrink all files under ${fmtBytes(targetKB * 1024)} cleanly. Switch Output Format to WebP (preserves transparency) or JPG for smaller sizes.`
       : '';
 
-  const combinedWarning = [transparencyWarning, targetMissWarning].filter(Boolean).join(' ');
+  const combinedWarning = [alreadyOptimizedWarning, transparencyWarning, targetMissWarning]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div className="w-full py-4 sm:py-5">
@@ -298,23 +379,26 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
         description={seo.description}
         keywords={seo.keywords}
         canonical={seo.canonical}
+        lang={isHindi ? 'hi' : 'en'}
         toolName={seo.toolName}
         toolCategory={seo.toolCategory}
         breadcrumbs={seo.breadcrumbs}
+        howToSteps={content.howToSteps}
         faqList={content.faqs}
       />
 
       <StudioWorkspace
         compactHero={{
-          badge: 'Smart Client-Side Compressor',
+          badge: isHindi ? '100% प्राइवेट ब्राउज़र टूल' : 'Smart Client-Side Compressor',
           h1Prefix: seo.h1Prefix,
           h1Accent: seo.h1Accent,
           subtitle: seo.heroSubtitle,
+          directAnswer: content.directSummary,
         }}
         hasSelection={items.length > 0}
         isDrawerOpen={isDrawerOpen}
         onToggleDrawer={() => setIsDrawerOpen((prev) => !prev)}
-        drawerLabel="Compression Panel"
+        drawerLabel={isHindi ? 'कम्प्रेशन सेटिंग्स' : 'Compression Panel'}
         errorMessage={errorMsg}
         onDismissError={() => setErrorMsg('')}
         warningMessage={combinedWarning}
@@ -457,11 +541,21 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
                       onClick={handleApplyCustomTarget}
                       className="px-3 py-1.5 rounded-md bg-[#181e15] dark:bg-[#ffffff] text-[#ffffff] dark:text-[#181e15] text-[11px] font-semibold hover:opacity-90 transition-opacity shrink-0"
                     >
-                      Apply
+                      {isHindi ? 'लागू करें' : 'Apply'}
                     </button>
                   </div>
                 </div>
               )}
+
+              <div className="pt-2 border-t border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)] flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleResetDefaults}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6d28d9] dark:text-[#c190ff] hover:underline"
+                >
+                  <RotateCcw className="w-3 h-3" /> {isHindi ? 'डिफ़ॉल्ट रीसेट करें' : 'Reset defaults'}
+                </button>
+              </div>
             </div>
           </>
         }
@@ -478,18 +572,39 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
                   <Download className="w-4 h-4" /> Download All Compressed ({items.length} Files ZIP)
                 </button>
               )
-              : (
+              : singleIsLargerOrEqual ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadSingle(primaryItem, primaryResult, false)}
+                    className="flex-1 flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#c190ff] hover:bg-[#b178ff] text-[#181e15] font-bold text-xs sm:text-sm shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
+                  >
+                    <Download className="w-4 h-4" /> Download Original File ({fmtBytes(primaryItem.file.size)} · Smaller)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadSingle(primaryItem, primaryResult, true)}
+                    className="px-4 py-2.5 rounded-md border border-[rgba(24,30,21,0.18)] dark:border-[rgba(255,255,255,0.2)] text-xs font-semibold text-[#181e15] dark:text-[#ffffff] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  >
+                    Save Re-encoded ({fmtBytes(primaryResult.size)})
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   onClick={() => handleDownloadSingle(primaryItem, primaryResult)}
                   disabled={!primaryResult?.blob || isCompressing}
                   className="w-full flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#c190ff] hover:bg-[#b178ff] text-[#181e15] font-bold text-xs sm:text-sm shadow-sm transition-colors disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
                 >
-                  <Download className="w-4 h-4" /> Download Compressed Image ({mimeLabel(format)})
+                  <Download className="w-4 h-4" />{' '}
+                  {isHindi
+                    ? `कम्प्रेस्ड फ़ोटो डाउनलोड करें (${mimeLabel(format)})`
+                    : `Download Compressed Image (${mimeLabel(format)})`}
                 </button>
               )
             : null
         }
+        belowContent={<ToolContentSection content={content} />}
       >
         {items.length === 0 ? (
           <UploadZone
@@ -497,8 +612,12 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
             multiple={true}
             enablePaste={false}
             onFilesSelected={handleFilesSelected}
-            title="Drop single or multiple images to compress"
-            subtitle="Supports JPG, PNG (preserves alpha), WebP, AVIF, HEIC (compress 1 photo or up to 30 in batch)"
+            title={isHindi ? 'फ़ोटो यहाँ डालें या चुनने के लिए क्लिक करें' : 'Drop single or multiple images to compress'}
+            subtitle={
+              isHindi
+                ? 'JPG, PNG, WebP, AVIF, HEIC सपोर्ट - 20KB, 50KB या 100KB साइज़ तुरंत बनाएं'
+                : 'Supports JPG, PNG (preserves alpha), WebP, AVIF, HEIC (compress 1 photo or up to 30 in batch)'
+            }
           />
         ) : (
           <>
@@ -510,14 +629,20 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
                 </div>
                 <div>
                   <div className="text-xs text-[#333333] dark:text-[#d1d2d5] font-normal">
-                    Original: <strong className="text-[#181e15] dark:text-[#ffffff] font-semibold">{fmtBytes(totalOrigBytes)}</strong> → Compressed:{' '}
+                    Original: <strong className="text-[#181e15] dark:text-[#ffffff] font-semibold">{fmtBytes(totalOrigBytes)}</strong> → Output:{' '}
                     <strong className="text-[#6d28d9] dark:text-[#c190ff] font-semibold">
                       {totalOutBytes > 0 ? fmtBytes(totalOutBytes) : 'Processing...'}
                     </strong>
                   </div>
-                  <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
-                    Saved {fmtBytes(savedBytes)} ({savedPercent}% reduction)
-                  </div>
+                  {totalOutBytes > 0 && totalOutBytes >= totalOrigBytes ? (
+                    <div className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold">
+                      Already optimized · Keeping original smaller file ({fmtBytes(totalOrigBytes)})
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                      Saved {fmtBytes(savedBytes)} ({savedPercent}% reduction)
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -529,7 +654,7 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
             </div>
 
             {!isBatch ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 mb-1">
                 <div className="p-3 rounded-xl border border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.1)] bg-[#fafafa] dark:bg-[#0b0d0a] text-center flex flex-col justify-between">
                   <div>
                     <span className="text-[10px] font-semibold text-[#333333] dark:text-[#d1d2d5] uppercase tracking-wider block mb-2">
@@ -574,14 +699,24 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
                     )}
                   </div>
                   <div className="mt-2 flex items-center justify-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                      {primaryResult?.size ? fmtBytes(primaryResult.size) : '...'}
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        primaryResult?.size && primaryResult.size >= primaryItem.file.size
+                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                          : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      }`}
+                    >
+                      {primaryResult?.size
+                        ? primaryResult.size >= primaryItem.file.size
+                          ? `${fmtBytes(primaryResult.size)} (Already Optimized)`
+                          : fmtBytes(primaryResult.size)
+                        : '...'}
                     </span>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 mb-3.5 max-h-[340px] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 mb-1 max-h-[340px] overflow-y-auto pr-1">
                 {items.map((item) => {
                   const res = batchResults.find((r) => r.id === item.id);
                   return (
@@ -627,10 +762,6 @@ export default function CompressPage({ seoKey = 'compress', initialTargetKB = 10
           </>
         )}
       </StudioWorkspace>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <ToolContentSection content={content} />
-      </div>
     </div>
   );
 }

@@ -53,7 +53,7 @@ export default function FeaturesSection() {
     },
     {
       id: 'compress',
-      title: 'Smart Image Compressor',
+      title: 'Image Compressor',
       desc: 'Make JPG, PNG, and WebP files smaller or target an exact limit like 50KB or 100KB.',
       ctaText: 'Compress Image Online',
       icon: Archive,
@@ -61,7 +61,7 @@ export default function FeaturesSection() {
     },
     {
       id: 'resize',
-      title: 'Resize Image Online',
+      title: 'Resize Image',
       desc: 'Change pixel width and height, keep proportions locked, or pick social media sizes.',
       ctaText: 'Resize Image Pixels',
       icon: Maximize2,
@@ -69,7 +69,7 @@ export default function FeaturesSection() {
     },
     {
       id: 'resize',
-      title: 'Crop Image Online',
+      title: 'Crop Image',
       desc: 'Drag to crop your photo into a 1:1 square, 16:9 frame, 4:3, or any custom shape.',
       ctaText: 'Crop Image Frame',
       icon: Crop,
@@ -77,7 +77,7 @@ export default function FeaturesSection() {
     },
     {
       id: 'resize',
-      title: 'Passport Size Photo Maker',
+      title: 'Passport Size Photo',
       desc: 'Size 35×45mm (India/UK) and 2×2 inch (US/Visa) passport photos at 300 DPI.',
       ctaText: 'Make Passport Photo',
       icon: UserCheck,
@@ -128,6 +128,12 @@ export default function FeaturesSection() {
   const popularWorkflows = [
     { label: 'Compress Image Under 100KB', to: '/compress-image-under-100kb' },
     { label: 'Compress Image to 50KB', to: '/compress-image-to-50kb' },
+    { label: 'Compress Image to 20KB', to: '/compress-image-to-20kb' },
+    { label: 'SSC Photo & Signature Resize', to: '/ssc-photo-and-signature-resize' },
+    { label: 'UPSC Photo Resize', to: '/upsc-photo-resize' },
+    { label: 'PAN Card Photo & Sign', to: '/pan-card-photo-signature-resize' },
+    { label: 'Passport 4×6 Print Sheet', to: '/passport-photo-4x6-print-sheet' },
+    { label: 'Photo Size Kam Kare (Hindi)', to: '/hindi/photo-ka-size-kam-kare' },
     { label: 'JPG to WebP Converter', to: '/jpg-to-webp-converter' },
     { label: 'PNG to JPG Converter', to: '/png-to-jpg-converter' },
     { label: 'Passport Size Photo Maker', to: '/passport-size-photo-maker' },

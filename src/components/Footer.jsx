@@ -52,7 +52,7 @@ export default function Footer() {
 
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[100px] bg-[#f5f5f7] dark:bg-[#111310] border border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.14)] text-[11px] font-semibold text-[#181e15] dark:text-[#ffffff]">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                  <span>10 Core Browser Tools Live</span>
+                  <span>12 Free Tools Live</span>
                 </div>
               </div>
 
@@ -102,6 +102,16 @@ export default function Footer() {
                   </Link>
                 </li>
                 <li>
+                  <Link to="/compress-image-to-20kb" className="hover:text-[#6d28d9] dark:hover:text-[#c190ff] transition-colors duration-100 rounded-[5px]">
+                    Compress Image to 20KB
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/hindi/photo-ka-size-kam-kare" className="hover:text-[#6d28d9] dark:hover:text-[#c190ff] transition-colors duration-100 rounded-[5px]">
+                    Photo Size Kam Kare (Hindi)
+                  </Link>
+                </li>
+                <li>
                   <Link to="/resize-image" className="hover:text-[#6d28d9] dark:hover:text-[#c190ff] transition-colors duration-100 rounded-[5px]">
                     Resize Image Pixels
                   </Link>
@@ -114,6 +124,26 @@ export default function Footer() {
                 <li>
                   <Link to="/passport-size-photo-maker" className="hover:text-[#6d28d9] dark:hover:text-[#c190ff] transition-colors duration-100 rounded-[5px]">
                     Passport Size Photo Maker
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/passport-photo-4x6-print-sheet" className="hover:text-[#6d28d9] dark:hover:text-[#c190ff] transition-colors duration-100 rounded-[5px]">
+                    Passport 4×6 Print Sheet
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/ssc-photo-and-signature-resize" className="hover:text-[#6d28d9] dark:hover:text-[#c190ff] transition-colors duration-100 rounded-[5px]">
+                    SSC Photo &amp; Signature Resize
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/upsc-photo-resize" className="hover:text-[#6d28d9] dark:hover:text-[#c190ff] transition-colors duration-100 rounded-[5px]">
+                    UPSC Photo Resize
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/pan-card-photo-signature-resize" className="hover:text-[#6d28d9] dark:hover:text-[#c190ff] transition-colors duration-100 rounded-[5px]">
+                    PAN Card Photo &amp; Sign
                   </Link>
                 </li>
               </ul>

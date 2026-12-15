@@ -432,9 +432,9 @@ export const PAGE_SEO = {
   },
   about: {
     path: '/about',
-    title: 'About ImageTrim - 10 Free Privacy-First Browser Image Tools',
+    title: 'About ImageTrim - 12 Free Privacy-First Browser Image Tools',
     description:
-      'Discover how ImageTrim delivers 10 free, fast, on-device image and PDF tools in your browser with zero signups, zero watermarks, and total privacy.',
+      'Discover how ImageTrim delivers 12 free, fast, on-device image and PDF tools in your browser with zero signups, zero watermarks, and total privacy.',
     keywords: 'about imagetrim, browser image tools, privacy-first image editor',
     canonical: `${SITE_URL}/about`,
     breadcrumbs: [
@@ -452,6 +452,79 @@ export const PAGE_SEO = {
     breadcrumbs: [
       { name: 'Home', item: '/' },
       { name: 'Contact', item: '/contact' },
+    ],
+  },
+  compress20kb: {
+    path: '/compress-image-to-20kb',
+    title: 'Compress Image to 20KB Online Free - No Signup | ImageTrim',
+    description:
+      'Free online 20KB image and signature compressor, fast browser-based with no signup and no watermark. Built for SSC, UPSC, and government portal uploads.',
+    keywords: 'compress image to 20kb, reduce signature to 20kb, 20kb jpg compressor online',
+    canonical: `${SITE_URL}/compress-image-to-20kb`,
+    breadcrumbs: [
+      { name: 'Home', item: '/' },
+      { name: 'Compress Image to 20KB', item: '/compress-image-to-20kb' },
+    ],
+  },
+  sscPhoto: {
+    path: '/ssc-photo-and-signature-resize',
+    title: 'SSC Photo & Signature Resize (20-50KB, 10-20KB) | ImageTrim',
+    description:
+      'Free SSC photo and signature resizer, fast browser-based with no signup and no watermark. Resize 3.5x4.5cm photos and 4.0x2.0cm signatures at 300 DPI.',
+    keywords: 'ssc photo resize, ssc signature size 10kb to 20kb, ssc cgl photo resizer 3.5x4.5cm',
+    canonical: `${SITE_URL}/ssc-photo-and-signature-resize`,
+    breadcrumbs: [
+      { name: 'Home', item: '/' },
+      { name: 'SSC Photo & Signature Resize', item: '/ssc-photo-and-signature-resize' },
+    ],
+  },
+  upscPhoto: {
+    path: '/upsc-photo-resize',
+    title: 'UPSC Photo & Signature Resize Online (350x350, 20-300KB) | ImageTrim',
+    description:
+      'Free UPSC photo and signature resizer, fast browser-based with no signup and no watermark. Format UPSC OTR, CSE, NDA, and CDS photos accurately.',
+    keywords: 'upsc photo resize, upsc otr photo size converter, upsc signature resizer 20kb to 300kb',
+    canonical: `${SITE_URL}/upsc-photo-resize`,
+    breadcrumbs: [
+      { name: 'Home', item: '/' },
+      { name: 'UPSC Photo Resize', item: '/upsc-photo-resize' },
+    ],
+  },
+  panCardPhoto: {
+    path: '/pan-card-photo-signature-resize',
+    title: 'PAN Card Photo & Signature Resize (NSDL & UTIITSL) | ImageTrim',
+    description:
+      'Free NSDL and UTIITSL PAN card photo resizer, fast browser-based with no signup and no watermark. Create 213x213 px 300 DPI photos under 50KB.',
+    keywords: 'pan card photo resize, nsdl photo 213x213 300 dpi, utiitsl pan signature resize',
+    canonical: `${SITE_URL}/pan-card-photo-signature-resize`,
+    breadcrumbs: [
+      { name: 'Home', item: '/' },
+      { name: 'PAN Card Photo & Signature Resize', item: '/pan-card-photo-signature-resize' },
+    ],
+  },
+  passportSheet: {
+    path: '/passport-photo-4x6-print-sheet',
+    title: 'Passport Photo 4x6 Print Sheet Maker Free (300 DPI) | ImageTrim',
+    description:
+      'Free 4x6 passport photo print sheet maker, fast browser-based with no signup and no watermark. Arrange 4, 6, or 8 copies at 300 DPI with cut guides.',
+    keywords: 'passport photo 4x6 print sheet, 8 passport photos on 4x6 paper, 1200x1800 print sheet',
+    canonical: `${SITE_URL}/passport-photo-4x6-print-sheet`,
+    breadcrumbs: [
+      { name: 'Home', item: '/' },
+      { name: 'Passport Photo 4x6 Print Sheet', item: '/passport-photo-4x6-print-sheet' },
+    ],
+  },
+  hindiCompress: {
+    path: '/hindi/photo-ka-size-kam-kare',
+    title: 'Photo Ka Size Kam Kare (20KB, 50KB, 100KB) Free Online | ImageTrim',
+    description:
+      'Photo ka size 20KB, 50KB ya 100KB me free kam kare bina signup aur watermark ke. SSC, UPSC, PAN card aur sabhi online forms ke liye fast browser tool.',
+    keywords: 'photo ka size kam kare, photo ko 20kb 50kb 100kb kaise banaye, mb se kb image converter',
+    canonical: `${SITE_URL}/hindi/photo-ka-size-kam-kare`,
+    lang: 'hi',
+    breadcrumbs: [
+      { name: 'Home', item: '/' },
+      { name: 'Photo Ka Size Kam Kare', item: '/hindi/photo-ka-size-kam-kare' },
     ],
   },
 };

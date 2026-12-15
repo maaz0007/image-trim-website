@@ -24,9 +24,11 @@ export default function SEO({
   ogType = 'website',
   noindex = false,
   isHome = false,
+  lang = 'en',
   breadcrumbs,
   toolName,
   toolCategory,
+  howToSteps,
   faqList,
 }) {
   const pageTitle = title || DEFAULT_SEO.title;
@@ -63,7 +65,7 @@ export default function SEO({
         name: toolName,
         url: canonicalUrl,
         applicationCategory: toolCategory || 'MultimediaApplication',
-        operatingSystem: 'All modern web browsers',
+        operatingSystem: 'Any',
         browserRequirements: 'Requires JavaScript and HTML5 Canvas',
         offers: {
           '@type': 'Offer',
@@ -71,6 +73,38 @@ export default function SEO({
           priceCurrency: 'INR',
         },
         description: pageDescription,
+      });
+
+      const resolvedHowTo =
+        howToSteps && howToSteps.length > 0
+          ? howToSteps
+          : [
+              {
+                name: 'Upload or paste your file',
+                text: `Drop your image or PDF into ${toolName} directly in your browser with zero server uploads.`,
+              },
+              {
+                name: 'Choose target dimensions, KB size, or format',
+                text: 'Pick a preset or enter custom settings in the side panel with live preview feedback.',
+              },
+              {
+                name: 'Download cleanly on your device',
+                text: 'Save the finished output immediately with no signup and no watermarks.',
+              },
+            ];
+
+      graphNodes.push({
+        '@type': 'HowTo',
+        '@id': `${canonicalUrl}#howto`,
+        name: `How to use ${toolName}`,
+        description: pageDescription,
+        totalTime: 'PT1M',
+        step: resolvedHowTo.map((stepItem, idx) => ({
+          '@type': 'HowToStep',
+          position: idx + 1,
+          name: stepItem.name,
+          text: stepItem.text,
+        })),
       });
     }
 
@@ -113,7 +147,7 @@ export default function SEO({
 
   return (
     <Helmet>
-      <html lang="en" />
+      <html lang={lang} />
       <title>{pageTitle}</title>
       <meta name="description" content={pageDescription} />
       {pageKeywords && <meta name="keywords" content={pageKeywords} />}
@@ -130,7 +164,7 @@ export default function SEO({
       <meta property="og:title" content={pageTitle} />
       <meta property="og:description" content={pageDescription} />
       <meta property="og:image" content={fullOgImage} />
-      <meta property="og:locale" content="en_IN" />
+      <meta property="og:locale" content={lang === 'hi' ? 'hi_IN' : 'en_IN'} />
 
       {/* Twitter Card */}
       <meta name="twitter:card" content="summary_large_image" />

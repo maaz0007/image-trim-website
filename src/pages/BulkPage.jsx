@@ -16,21 +16,41 @@ import {
   celebrateOncePerSession,
 } from '../utils/imageUtils';
 import { useToast } from '../context/ToastContext';
+import { loadToolSettings, saveToolSettings, clearToolSettings } from '../utils/storageUtils';
 import JSZip from 'jszip';
-import { Layers, Download } from 'lucide-react';
+import { Layers, Download, RotateCcw } from 'lucide-react';
 
 export default function BulkPage({ seoKey = 'bulk' }) {
   const { showToast } = useToast();
   const seo = PAGE_SEO[seoKey] || PAGE_SEO.bulk;
   const content = TOOL_CONTENT[seoKey] || TOOL_CONTENT.bulk;
+  const saved = loadToolSettings(seoKey, { format: 'image/jpeg', quality: 90 });
+
   const [items, setItems] = useState([]);
-  const [format, setFormat] = useState('image/jpeg');
-  const [quality, setQuality] = useState(90);
+  const [format, setFormat] = useState(saved.format);
+  const [quality, setQuality] = useState(saved.quality);
   const [progress, setProgress] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
+
+  const persistFormat = (nextFmt) => {
+    setFormat(nextFmt);
+    saveToolSettings(seoKey, { format: nextFmt, quality });
+  };
+
+  const persistQuality = (nextQ) => {
+    setQuality(nextQ);
+    saveToolSettings(seoKey, { format, quality: nextQ });
+  };
+
+  const handleResetDefaults = () => {
+    clearToolSettings(seoKey);
+    setFormat('image/jpeg');
+    setQuality(90);
+    showToast('Bulk settings reset to defaults', 'info');
+  };
 
   const handleFilesSelected = useCallback(async (newFiles) => {
     if (!newFiles || !newFiles.length) return;
@@ -125,7 +145,7 @@ export default function BulkPage({ seoKey = 'bulk' }) {
             throw new Error(`Browser encoder failed for ${mimeLabel(format)}`);
           }
           zip.file(resolvedNames[i], blob);
-          updatedItems[i] = { ...item, status: 'done', outName: resolvedNames[i], error: null };
+          updatedItems[i] = { ...item, status: 'done', outName: resolvedNames[i], outSize: blob.size, error: null };
           convertedCount++;
         } catch (fileErr) {
           const reason = fileErr?.message || 'Failed to encode';
@@ -187,6 +207,7 @@ export default function BulkPage({ seoKey = 'bulk' }) {
         toolName={seo.toolName}
         toolCategory={seo.toolCategory}
         breadcrumbs={seo.breadcrumbs}
+        howToSteps={content.howToSteps}
         faqList={content.faqs}
       />
 
@@ -196,6 +217,7 @@ export default function BulkPage({ seoKey = 'bulk' }) {
           h1Prefix: seo.h1Prefix,
           h1Accent: seo.h1Accent,
           subtitle: seo.heroSubtitle,
+          directAnswer: content.directSummary,
         }}
         hasSelection={items.length > 0}
         isDrawerOpen={isDrawerOpen}
@@ -218,7 +240,7 @@ export default function BulkPage({ seoKey = 'bulk' }) {
               </label>
               <select
                 value={format}
-                onChange={(e) => setFormat(e.target.value)}
+                onChange={(e) => persistFormat(e.target.value)}
                 className="w-full px-2.5 py-2 rounded-md border border-[rgba(24,30,21,0.16)] dark:border-[rgba(255,255,255,0.18)] bg-[#ffffff] dark:bg-[#181c16] text-[#181e15] dark:text-[#ffffff] font-medium text-xs outline-none focus:ring-2 focus:ring-[#6d28d9] dark:focus:ring-[#c190ff]"
               >
                 <option value="image/jpeg">JPG / JPEG</option>
@@ -240,13 +262,20 @@ export default function BulkPage({ seoKey = 'bulk' }) {
                 min="10"
                 max="100"
                 value={quality}
-                onChange={(e) => setQuality(Number(e.target.value))}
+                onChange={(e) => persistQuality(Number(e.target.value))}
                 className="w-full h-1.5 accent-[#6d28d9] dark:accent-[#c190ff] bg-[rgba(24,30,21,0.1)] dark:bg-[rgba(255,255,255,0.1)] rounded-lg cursor-pointer"
               />
             </div>
 
-            <div className="text-[11px] text-[#333333] dark:text-[#d1d2d5] leading-snug pt-1 border-t border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)]">
-              Duplicate filenames sharing base names are automatically kept distinct inside the downloaded ZIP.
+            <div className="text-[11px] text-[#333333] dark:text-[#d1d2d5] leading-snug pt-1 border-t border-[rgba(24,30,21,0.06)] dark:border-[rgba(255,255,255,0.08)] flex items-center justify-between gap-2 flex-wrap">
+              <span>Duplicate basenames are kept distinct inside the ZIP.</span>
+              <button
+                type="button"
+                onClick={handleResetDefaults}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6d28d9] dark:text-[#c190ff] hover:underline shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset defaults
+              </button>
             </div>
           </div>
         }
@@ -262,6 +291,7 @@ export default function BulkPage({ seoKey = 'bulk' }) {
             </button>
           ) : null
         }
+        belowContent={<ToolContentSection content={content} />}
       >
         {items.length === 0 ? (
           <UploadZone
@@ -288,6 +318,24 @@ export default function BulkPage({ seoKey = 'bulk' }) {
                 </div>
               </div>
             )}
+
+            {!isProcessing && items.some((it) => it.status === 'done' && typeof it.outSize === 'number') && (() => {
+              const doneItems = items.filter((it) => it.status === 'done' && typeof it.outSize === 'number');
+              const totalIn = doneItems.reduce((a, b) => a + b.file.size, 0);
+              const totalOut = doneItems.reduce((a, b) => a + b.outSize, 0);
+              const diffPct = totalIn > 0 ? Math.round(((totalIn - totalOut) / totalIn) * 100) : 0;
+              return (
+                <div className="mb-3.5 p-2.5 rounded-xl bg-[#f5f5f7] dark:bg-[#0b0d0a] border border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.12)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[#333333] dark:text-[#d1d2d5]">
+                    Original: <strong className="text-[#181e15] dark:text-[#ffffff]">{fmtBytes(totalIn)}</strong> → Converted:{' '}
+                    <strong className="text-[#6d28d9] dark:text-[#c190ff]">{fmtBytes(totalOut)}</strong>
+                  </span>
+                  <span className={`font-bold ${totalOut <= totalIn ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                    {diffPct > 0 ? `${diffPct}% smaller` : diffPct < 0 ? `${Math.abs(diffPct)}% larger` : 'Same size (0%)'}
+                  </span>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5 mb-3.5 max-h-[340px] overflow-y-auto pt-2 pr-1">
               {items.map((item) => (
@@ -321,8 +369,18 @@ export default function BulkPage({ seoKey = 'bulk' }) {
                   <div className="text-[9px] font-semibold mt-0.5">
                     {item.status === 'error' ? (
                       <span className="text-red-600 dark:text-red-400">Failed</span>
-                    ) : item.status === 'done' ? (
-                      <span className="text-emerald-600 dark:text-emerald-400">Saved · {fmtBytes(item.file.size)}</span>
+                    ) : item.status === 'done' && typeof item.outSize === 'number' ? (
+                      (() => {
+                        const diffPct = item.file.size > 0
+                          ? Math.round(((item.file.size - item.outSize) / item.file.size) * 100)
+                          : 0;
+                        return (
+                          <span className={item.outSize <= item.file.size ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                            {fmtBytes(item.outSize)}{' '}
+                            {diffPct > 0 ? `(-${diffPct}%)` : diffPct < 0 ? `(+${Math.abs(diffPct)}%)` : '(0%)'}
+                          </span>
+                        );
+                      })()
                     ) : (
                       <span className="text-[#333333] dark:text-[#d1d2d5]">{fmtBytes(item.file.size)}</span>
                     )}
@@ -333,10 +391,6 @@ export default function BulkPage({ seoKey = 'bulk' }) {
           </>
         )}
       </StudioWorkspace>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <ToolContentSection content={content} />
-      </div>
     </div>
   );
 }

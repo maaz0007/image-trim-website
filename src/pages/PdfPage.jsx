@@ -194,10 +194,15 @@ export default function PdfPage({ seoKey = 'pdf', initialTool = 'img-to-pdf' }) 
             });
           },
         });
-        setCompressResult(result);
-        downloadBlob(result.blob, `compressed_${files[0].name.replace(/\.[^.]+$/, '')}.pdf`);
-        celebrateOncePerSession();
-        showToast(`Compressed by ${result.savingsPercent}%! PDF downloaded successfully.`, 'success');
+        const isAlreadyOptimized = result.compressedSize >= files[0].size;
+        setCompressResult({ ...result, isAlreadyOptimized, originalFile: files[0] });
+        if (isAlreadyOptimized) {
+          showToast('This file is already optimized. Original PDF kept as smaller default.', 'info');
+        } else {
+          downloadBlob(result.blob, `compressed_${files[0].name.replace(/\.[^.]+$/, '')}.pdf`);
+          celebrateOncePerSession();
+          showToast(`Compressed by ${result.savingsPercent}%! PDF downloaded successfully.`, 'success');
+        }
       } else if (activeTool === 'img-to-pdf') {
         const blob = await imagesToPdf(files, { pageSize, orientation, quality });
         downloadBlob(blob, 'imagetrim_document.pdf');
@@ -274,6 +279,7 @@ export default function PdfPage({ seoKey = 'pdf', initialTool = 'img-to-pdf' }) 
         toolName={seo.toolName}
         toolCategory={seo.toolCategory}
         breadcrumbs={seo.breadcrumbs}
+        howToSteps={content.howToSteps}
         faqList={content.faqs}
       />
 
@@ -284,6 +290,7 @@ export default function PdfPage({ seoKey = 'pdf', initialTool = 'img-to-pdf' }) 
           h1Prefix: seo.h1Prefix,
           h1Accent: seo.h1Accent,
           subtitle: seo.heroSubtitle,
+          directAnswer: content.directSummary,
         }}
         hasSelection={files.length > 0}
         isDrawerOpen={isDrawerOpen}
@@ -618,6 +625,87 @@ export default function PdfPage({ seoKey = 'pdf', initialTool = 'img-to-pdf' }) 
             </button>
           ) : null
         }
+        belowContent={
+          <>
+            {extractedImages.length > 0 && (
+              <div className="mt-6 p-6 rounded-lg border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310] shadow-sm">
+                <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                  <h3 className="font-primary text-base font-semibold text-[#181e15] dark:text-[#ffffff] flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    {extractedImages.length} Extracted Pages Ready
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={downloadAllExtracted}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#181e15] dark:bg-[#ffffff] text-[#ffffff] dark:text-[#181e15] text-xs font-semibold shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download All as ZIP
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                  {extractedImages.map((img) => (
+                    <div key={img.pageNumber} className="p-3 rounded-md border border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.1)] bg-[#f5f5f7] dark:bg-[#181c16] text-center">
+                      <img
+                        src={img.dataUrl}
+                        alt={`Extracted PDF page ${img.pageNumber} preview`}
+                        loading="lazy"
+                        decoding="async"
+                        className="rounded-sm max-h-40 mx-auto object-contain mb-2 border border-[rgba(24,30,21,0.08)] bg-white dark:bg-black"
+                      />
+                      <div className="text-xs font-semibold text-[#181e15] dark:text-[#ffffff] mb-2">
+                        Page {img.pageNumber} ({img.width}×{img.height})
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => downloadBlob(img.blob, `page_${img.pageNumber}.${extractFormat === 'image/png' ? 'png' : 'jpg'}`)}
+                        className="w-full flex items-center justify-center gap-1 py-1.5 rounded-md border border-[rgba(24,30,21,0.2)] dark:border-[rgba(255,255,255,0.2)] hover:bg-[rgba(24,30,21,0.05)] text-xs font-semibold text-[#181e15] dark:text-[#ffffff] transition-colors focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {splitResults.length > 0 && (
+              <div className="mt-6 p-6 rounded-lg border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310] shadow-sm">
+                <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                  <h3 className="font-primary text-base font-semibold text-[#181e15] dark:text-[#ffffff] flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    {splitResults.length} Single-Page Documents Ready
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={downloadAllSplit}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#181e15] dark:bg-[#ffffff] text-[#ffffff] dark:text-[#181e15] text-xs font-semibold shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download All as ZIP
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                  {splitResults.map((item) => (
+                    <div key={item.pageNumber} className="p-3 rounded-md border border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.1)] bg-[#f5f5f7] dark:bg-[#181c16] text-center">
+                      <FileText className="w-8 h-8 text-[#6d28d9] dark:text-[#c190ff] mx-auto mb-1" />
+                      <div className="text-xs font-semibold mb-2 text-[#181e15] dark:text-[#ffffff]">Page {item.pageNumber}.pdf</div>
+                      <button
+                        type="button"
+                        onClick={() => downloadBlob(item.blob, `page_${item.pageNumber}.pdf`)}
+                        className="w-full flex items-center justify-center gap-1 py-1 rounded-md border border-[rgba(24,30,21,0.2)] dark:border-[rgba(255,255,255,0.2)] hover:bg-[rgba(24,30,21,0.05)] text-[11px] font-semibold text-[#181e15] dark:text-[#ffffff] transition-colors focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
+                      >
+                        <Download className="w-3 h-3" /> Save
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <ToolContentSection content={content} />
+          </>
+        }
       >
         {files.length === 0 ? (
           <UploadZone
@@ -698,129 +786,92 @@ export default function PdfPage({ seoKey = 'pdf', initialTool = 'img-to-pdf' }) 
 
             {compressResult && (
               <div className="mb-3 p-3.5 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f8fa] dark:bg-[#0b0d0a] animate-fade-up">
+                {compressResult.isAlreadyOptimized && (
+                  <div
+                    role="status"
+                    className="mb-3 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-start gap-2"
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      This file is already optimized. Compressing it further does not reduce its size.
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[#181e15] dark:text-[#ffffff] flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    Compression Complete ({compressResult.pageCount} Pages)
+                    <CheckCircle2 className={`w-4 h-4 ${compressResult.isAlreadyOptimized ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                    {compressResult.isAlreadyOptimized
+                      ? `Original Already Smaller (${compressResult.pageCount} Pages)`
+                      : `Compression Complete (${compressResult.pageCount} Pages)`}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400">
-                    ⚡ {compressResult.savingsPercent}% Smaller
-                  </span>
+                  {compressResult.isAlreadyOptimized ? (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
+                      Already Optimized
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400">
+                      ⚡ {compressResult.savingsPercent}% Smaller
+                    </span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center my-2">
                   <div className="p-2 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
                     <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Original</span>
-                    <span className="text-xs font-bold text-[#333333] dark:text-[#d1d2d5] line-through block mt-0.5">
+                    <span className={`text-xs font-bold block mt-0.5 ${compressResult.isAlreadyOptimized ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#333333] dark:text-[#d1d2d5] line-through'}`}>
                       {fmtBytes(compressResult.originalSize)}
                     </span>
                   </div>
                   <div className="p-2 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
                     <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Compressed</span>
-                    <span className="text-xs font-extrabold text-[#6d28d9] dark:text-[#c190ff] block mt-0.5">
+                    <span className={`text-xs font-extrabold block mt-0.5 ${compressResult.isAlreadyOptimized ? 'text-amber-700 dark:text-amber-300' : 'text-[#6d28d9] dark:text-[#c190ff]'}`}>
                       {fmtBytes(compressResult.compressedSize)}
                     </span>
                   </div>
                   <div className="p-2 rounded-md bg-white dark:bg-[#111310] border border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.1)]">
-                    <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">Saved</span>
-                    <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 block mt-0.5">
-                      -{fmtBytes(Math.max(0, compressResult.originalSize - compressResult.compressedSize))}
+                    <span className="text-[10px] text-[#333333] dark:text-[#d1d2d5] block">
+                      {compressResult.isAlreadyOptimized ? 'Difference' : 'Saved'}
+                    </span>
+                    <span className={`text-xs font-extrabold block mt-0.5 ${compressResult.isAlreadyOptimized ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      {compressResult.isAlreadyOptimized
+                        ? `+${fmtBytes(compressResult.compressedSize - compressResult.originalSize)}`
+                        : `-${fmtBytes(Math.max(0, compressResult.originalSize - compressResult.compressedSize))}`}
                     </span>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => downloadBlob(compressResult.blob, `compressed_${files[0]?.name.replace(/\.[^.]+$/, '') || 'document'}.pdf`)}
-                  className="w-full mt-2 flex items-center justify-center gap-2 py-2 rounded-md bg-[#c190ff] hover:bg-[#b178ff] text-[#181e15] text-xs font-bold transition-colors shadow-xs"
-                >
-                  <Download className="w-4 h-4" /> Download Compressed PDF
-                </button>
+                {compressResult.isAlreadyOptimized ? (
+                  <div className="flex flex-col sm:flex-row gap-2 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => downloadBlob(compressResult.originalFile || files[0], files[0]?.name || 'document.pdf')}
+                      className="flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md bg-[#c190ff] hover:bg-[#b178ff] text-[#181e15] text-xs font-bold transition-colors shadow-xs"
+                    >
+                      <Download className="w-4 h-4" /> Download Original PDF ({fmtBytes(compressResult.originalSize)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadBlob(compressResult.blob, `compressed_${files[0]?.name.replace(/\.[^.]+$/, '') || 'document'}.pdf`)}
+                      className="px-3 py-2 rounded-md border border-[rgba(24,30,21,0.18)] dark:border-[rgba(255,255,255,0.2)] text-[#181e15] dark:text-[#ffffff] text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                    >
+                      Save Re-packed ({fmtBytes(compressResult.compressedSize)})
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => downloadBlob(compressResult.blob, `compressed_${files[0]?.name.replace(/\.[^.]+$/, '') || 'document'}.pdf`)}
+                    className="w-full mt-2 flex items-center justify-center gap-2 py-2 rounded-md bg-[#c190ff] hover:bg-[#b178ff] text-[#181e15] text-xs font-bold transition-colors shadow-xs"
+                  >
+                    <Download className="w-4 h-4" /> Download Compressed PDF
+                  </button>
+                )}
               </div>
             )}
           </>
         )}
       </StudioWorkspace>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {extractedImages.length > 0 && (
-          <div className="mt-8 p-6 rounded-lg border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310] shadow-sm">
-            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-              <h3 className="font-primary text-base font-semibold text-[#181e15] dark:text-[#ffffff] flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                {extractedImages.length} Extracted Pages Ready
-              </h3>
-              <button
-                type="button"
-                onClick={downloadAllExtracted}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#181e15] dark:bg-[#ffffff] text-[#ffffff] dark:text-[#181e15] text-xs font-semibold shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
-              >
-                <Download className="w-3.5 h-3.5" /> Download All as ZIP
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-              {extractedImages.map((img) => (
-                <div key={img.pageNumber} className="p-3 rounded-md border border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.1)] bg-[#f5f5f7] dark:bg-[#181c16] text-center">
-                  <img
-                    src={img.dataUrl}
-                    alt={`Extracted PDF page ${img.pageNumber} preview`}
-                    loading="lazy"
-                    decoding="async"
-                    className="rounded-sm max-h-40 mx-auto object-contain mb-2 border border-[rgba(24,30,21,0.08)] bg-white dark:bg-black"
-                  />
-                  <div className="text-xs font-semibold text-[#181e15] dark:text-[#ffffff] mb-2">
-                    Page {img.pageNumber} ({img.width}×{img.height})
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => downloadBlob(img.blob, `page_${img.pageNumber}.${extractFormat === 'image/png' ? 'png' : 'jpg'}`)}
-                    className="w-full flex items-center justify-center gap-1 py-1.5 rounded-md border border-[rgba(24,30,21,0.2)] dark:border-[rgba(255,255,255,0.2)] hover:bg-[rgba(24,30,21,0.05)] text-xs font-semibold text-[#181e15] dark:text-[#ffffff] transition-colors focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Download
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {splitResults.length > 0 && (
-          <div className="mt-8 p-6 rounded-lg border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310] shadow-sm">
-            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-              <h3 className="font-primary text-base font-semibold text-[#181e15] dark:text-[#ffffff] flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                {splitResults.length} Single-Page Documents Ready
-              </h3>
-              <button
-                type="button"
-                onClick={downloadAllSplit}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#181e15] dark:bg-[#ffffff] text-[#ffffff] dark:text-[#181e15] text-xs font-semibold shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
-              >
-                <Download className="w-3.5 h-3.5" /> Download All as ZIP
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-              {splitResults.map((item) => (
-                <div key={item.pageNumber} className="p-3 rounded-md border border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.1)] bg-[#f5f5f7] dark:bg-[#181c16] text-center">
-                  <FileText className="w-8 h-8 text-[#6d28d9] dark:text-[#c190ff] mx-auto mb-1" />
-                  <div className="text-xs font-semibold mb-2 text-[#181e15] dark:text-[#ffffff]">Page {item.pageNumber}.pdf</div>
-                  <button
-                    type="button"
-                    onClick={() => downloadBlob(item.blob, `page_${item.pageNumber}.pdf`)}
-                    className="w-full flex items-center justify-center gap-1 py-1 rounded-md border border-[rgba(24,30,21,0.2)] dark:border-[rgba(255,255,255,0.2)] hover:bg-[rgba(24,30,21,0.05)] text-[11px] font-semibold text-[#181e15] dark:text-[#ffffff] transition-colors focus-visible:ring-2 focus-visible:ring-[#5b21b6] dark:focus-visible:ring-[#c190ff]"
-                  >
-                    <Download className="w-3 h-3" /> Save
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <ToolContentSection content={content} />
-      </div>
     </div>
   );
 }

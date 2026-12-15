@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 
-export default function WorkYourWaySection() {
+export default function WorkYourWaySection({ hideHeader = false }) {
   const stickyTopClasses = [
     'md:top-[5.5rem] z-10',
     'md:top-[6.75rem] z-20',
@@ -96,17 +96,19 @@ export default function WorkYourWaySection() {
       className="py-10 sm:py-20 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto"
     >
       {/* Section Header */}
-      <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-16">
-        <h2
-          id="work-your-way-heading"
-          className="text-2xl sm:text-3xl lg:text-4xl font-semibold text-[#181e15] dark:text-[#ffffff]"
-        >
-          Work your way
-        </h2>
-        <p className="mt-3 text-sm sm:text-base text-[#333333] dark:text-[#d1d2d5]">
-          Three everyday workflows for cutting out backgrounds, converting folders of photos, and hitting strict file size limits.
-        </p>
-      </div>
+      {!hideHeader && (
+        <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-16">
+          <h2
+            id="work-your-way-heading"
+            className="text-2xl sm:text-3xl lg:text-4xl font-semibold text-[#181e15] dark:text-[#ffffff]"
+          >
+            Tailored Image <span className="text-[#6d28d9] dark:text-[#c190ff]">Workflows</span>
+          </h2>
+          <p className="mt-3 text-sm sm:text-base text-[#333333] dark:text-[#d1d2d5]">
+            Document PDF tools, mobile touch compression, and developer batch utilities, all running 100% inside your browser.
+          </p>
+        </div>
+      )}
 
       {/* Scroll-Stacking Wide Showcase Cards */}
       <div className="space-y-6 md:space-y-12 pb-4 sm:pb-6">

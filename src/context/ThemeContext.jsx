@@ -4,15 +4,26 @@ const ThemeContext = createContext();
 
 export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(() => {
-    const saved = localStorage.getItem('imagetrim_theme');
-    if (saved) return saved;
-    // Default to light high-contrast surface
+    try {
+      const saved = localStorage.getItem('imagetrim_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+        return 'dark';
+      }
+    } catch {
+      // ignore storage access issues
+    }
     return 'light';
   });
 
   useEffect(() => {
-    localStorage.setItem('imagetrim_theme', theme);
+    try {
+      localStorage.setItem('imagetrim_theme', theme);
+    } catch {
+      // ignore
+    }
     const root = document.documentElement;
+    root.setAttribute('data-theme', theme);
     if (theme === 'dark') {
       root.classList.add('dark');
       document.body.classList.add('dark');

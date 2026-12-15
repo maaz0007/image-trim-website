@@ -18,10 +18,17 @@ import {
   RotateCw, RotateCcw, Download, Sparkles, FlipHorizontal, FlipVertical, RefreshCw, AlertTriangle
 } from 'lucide-react';
 
+import {
+  saveToolSettings,
+  loadToolSettings,
+  clearToolSettings,
+} from '../utils/storageUtils';
+
 export default function RotatePage({ seoKey = 'rotate' }) {
   const { showToast } = useToast();
   const seo = PAGE_SEO[seoKey] || PAGE_SEO.rotate;
   const content = TOOL_CONTENT[seoKey] || TOOL_CONTENT.rotate;
+  const savedRotate = loadToolSettings('rotate', { format: 'image/jpeg' });
   const [selectedFile, setSelectedFile] = useState(null);
   const [loadedImg, setLoadedImg] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -30,7 +37,11 @@ export default function RotatePage({ seoKey = 'rotate' }) {
   const [straightenAngle, setStraightenAngle] = useState(0); // fine angle -45 to +45 deg
   const [flipH, setFlipH] = useState(false);
   const [flipV, setFlipV] = useState(false);
-  const [format, setFormat] = useState('image/jpeg');
+  const [format, setFormat] = useState(savedRotate.format);
+
+  useEffect(() => {
+    saveToolSettings('rotate', { format });
+  }, [format]);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
 
   const canvasRef = useRef(null);
@@ -75,7 +86,9 @@ export default function RotatePage({ seoKey = 'rotate' }) {
     setStraightenAngle(0);
     setFlipH(false);
     setFlipV(false);
-    showToast('Orientation reset', 'info');
+    setFormat('image/jpeg');
+    clearToolSettings('rotate');
+    showToast('Settings & orientation reset to defaults', 'info');
   };
 
   // Draw rotated + straightened canvas
@@ -145,6 +158,7 @@ export default function RotatePage({ seoKey = 'rotate' }) {
         toolName={seo.toolName}
         toolCategory={seo.toolCategory}
         breadcrumbs={seo.breadcrumbs}
+        howToSteps={content.howToSteps}
         faqList={content.faqs}
       />
 
@@ -155,6 +169,7 @@ export default function RotatePage({ seoKey = 'rotate' }) {
           h1Prefix: seo.h1Prefix,
           h1Accent: seo.h1Accent,
           subtitle: seo.heroSubtitle,
+          directAnswer: content.directSummary,
         }}
         hasSelection={Boolean(selectedFile)}
         isDrawerOpen={isDrawerOpen}
@@ -319,6 +334,7 @@ export default function RotatePage({ seoKey = 'rotate' }) {
             </>
           ) : null
         }
+        belowContent={<ToolContentSection content={content} />}
       >
         {!selectedFile ? (
           <UploadZone
@@ -337,10 +353,6 @@ export default function RotatePage({ seoKey = 'rotate' }) {
           </div>
         )}
       </StudioWorkspace>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <ToolContentSection content={content} />
-      </div>
     </div>
   );
 }

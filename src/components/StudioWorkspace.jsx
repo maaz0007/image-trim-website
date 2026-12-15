@@ -28,14 +28,20 @@ export default function StudioWorkspace({
   removeLabel = 'Remove',
   drawerHeaderExtra = null,
   drawerContent = null,
+  belowContent = null,
 }) {
   return (
     <div className="w-full px-2.5 sm:px-5 lg:px-6">
-      <div className="rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310] shadow-sm overflow-hidden animate-fade-up">
-        <div className="flex flex-col lg:flex-row items-stretch relative">
-          {/* LEFT SIDE: Compact Left-Aligned Hero Header + Main Stage Preview & Bottom Action Row */}
-          <div className="flex-1 min-w-0 p-3 sm:p-5 flex flex-col justify-between transition-all duration-200">
-            <div>
+      <div
+        className={`grid grid-cols-1 gap-3 sm:gap-4 items-start relative ${
+          isDrawerOpen
+            ? 'lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]'
+            : ''
+        }`}
+      >
+        {/* LEFT SIDE CARD: Compact Left-Aligned Hero Header + Main Stage Preview & Bottom Action Row */}
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1 rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-white dark:bg-[#111310] shadow-sm p-3 sm:p-5 flex flex-col justify-start gap-2.5 transition-all duration-200 animate-fade-up">
+          <div>
               {compactHero ? (
                 <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3 pb-3 mb-3 sm:pb-3.5 sm:mb-3.5 border-b border-[rgba(24,30,21,0.08)] dark:border-[rgba(255,255,255,0.08)]">
                   <div className="text-left max-w-2xl">
@@ -155,17 +161,17 @@ export default function StudioWorkspace({
             </div>
 
             {actions && (
-              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 pt-2">
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 pt-1">
                 {actions}
               </div>
             )}
           </div>
 
-          {/* RIGHT SIDE PANEL DRAWER: Flush to Right Screen Edge */}
+          {/* RIGHT SIDE PANEL DRAWER: Separate Sticky Card Flush to Right Screen Edge */}
           {isDrawerOpen && (
             <aside
               aria-label={drawerLabel}
-              className="w-full lg:w-[340px] xl:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-[rgba(24,30,21,0.1)] dark:border-[rgba(255,255,255,0.12)] bg-[#f8f8fa] dark:bg-[#0b0d0a] p-3.5 sm:p-4 flex flex-col gap-3 transition-all duration-200"
+              className="w-full shrink-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[5.75rem] lg:self-start lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto rounded-xl border border-[rgba(24,30,21,0.12)] dark:border-[rgba(255,255,255,0.14)] bg-[#f8f8fa] dark:bg-[#0b0d0a] shadow-sm p-3.5 sm:p-4 flex flex-col gap-3 transition-all duration-200"
             >
               {/* Drawer File Header Bar (shown when files are loaded) */}
               {hasSelection && (drawerTitle || onRemove || drawerHeaderExtra) && (
@@ -230,7 +236,13 @@ export default function StudioWorkspace({
               <div className="space-y-3">{drawerContent}</div>
             </aside>
           )}
-        </div>
+
+          {/* Optional Below-Workspace Left Section (Scrolls independently while right panel stays sticky) */}
+          {belowContent && (
+            <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+              {belowContent}
+            </div>
+          )}
       </div>
     </div>
   );

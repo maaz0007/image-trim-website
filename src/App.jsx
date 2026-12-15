@@ -2,6 +2,8 @@ import React, { useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import NotFoundPage from './pages/NotFoundPage';
+import { recordRecentTool } from './utils/storageUtils';
 
 // Route-level code splitting for faster LCP & lower initial JS bundle
 const HomePage = lazy(() => import('./pages/HomePage'));
@@ -16,6 +18,7 @@ const BulkPage = lazy(() => import('./pages/BulkPage'));
 const WorkYourWayPage = lazy(() => import('./pages/WorkYourWayPage'));
 const RemoveBg = lazy(() => import('./pages/RemoveBg'));
 const DpiPage = lazy(() => import('./pages/DpiPage'));
+const PassportSheetPage = lazy(() => import('./pages/PassportSheetPage'));
 const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
 const TermsPage = lazy(() => import('./pages/TermsPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
@@ -25,6 +28,7 @@ function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => {
     window.scrollTo(0, 0);
+    recordRecentTool(pathname);
   }, [pathname]);
   return null;
 }
@@ -32,11 +36,15 @@ function ScrollToTop() {
 function PageFallback() {
   return (
     <div
-      className="min-h-[60vh] flex items-center justify-center px-4"
+      className="w-full px-3 sm:px-5 lg:px-6 py-4"
       aria-live="polite"
-      aria-label="Loading tool workspace"
+      aria-label="Preparing tool workspace"
     >
-      <div className="w-8 h-8 rounded-[100px] border-2 border-[#6d28d9] dark:border-[#c190ff] border-t-transparent animate-spin" />
+      <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0d0d12] min-h-[420px] p-5 sm:p-6 flex flex-col gap-4">
+        <div className="h-5 w-48 rounded-md bg-slate-100 dark:bg-white/10 animate-pulse" />
+        <div className="h-8 w-80 max-w-full rounded-md bg-slate-100 dark:bg-white/10 animate-pulse" />
+        <div className="flex-1 min-h-[260px] rounded-xl border border-dashed border-slate-200 dark:border-white/10 bg-slate-50/60 dark:bg-white/[0.02]" />
+      </div>
     </div>
   );
 }
@@ -106,6 +114,53 @@ export default function App() {
             <Route path="/bulk-image-converter" element={<BulkPage seoKey="bulk" />} />
             <Route path="/work-your-way" element={<WorkYourWayPage />} />
 
+            {/* High-Intent India Form & Print Sheet Routes */}
+            <Route
+              path="/compress-image-to-20kb"
+              element={<CompressPage seoKey="compress20kb" initialTargetKB={20} />}
+            />
+            <Route
+              path="/ssc-photo-and-signature-resize"
+              element={
+                <ResizePage
+                  seoKey="sscPhoto"
+                  initialTab="resize"
+                  isPassportMode={true}
+                  initialPresetId="ssc-photo"
+                />
+              }
+            />
+            <Route
+              path="/upsc-photo-resize"
+              element={
+                <ResizePage
+                  seoKey="upscPhoto"
+                  initialTab="resize"
+                  isPassportMode={true}
+                  initialPresetId="upsc-photo"
+                />
+              }
+            />
+            <Route
+              path="/pan-card-photo-signature-resize"
+              element={
+                <ResizePage
+                  seoKey="panCardPhoto"
+                  initialTab="resize"
+                  isPassportMode={true}
+                  initialPresetId="pan-nsdl-photo"
+                />
+              }
+            />
+            <Route
+              path="/passport-photo-4x6-print-sheet"
+              element={<PassportSheetPage seoKey="passportSheet" />}
+            />
+            <Route
+              path="/hindi/photo-ka-size-kam-kare"
+              element={<CompressPage seoKey="hindiCompress" initialTargetKB={50} locale="hi" />}
+            />
+
             {/* Trust & Legal Routes */}
             <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
             <Route path="/terms" element={<TermsPage />} />
@@ -139,8 +194,8 @@ export default function App() {
             <Route path="/rotate.html" element={<Navigate to="/rotate-image" replace />} />
             <Route path="/index.html" element={<Navigate to="/" replace />} />
 
-            {/* Fallback to Home */}
-            <Route path="*" element={<Navigate to="/" replace />} />
+            {/* 404 Not Found Route */}
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
       </main>
